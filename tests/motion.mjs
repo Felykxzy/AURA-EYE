@@ -1,0 +1,31 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const results=[];
+const check=(name,fn)=>{try{fn();results.push({name,pass:true})}catch(e){results.push({name,pass:false,error:e.message})}};
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+const angle=(a,b)=>2*Math.acos(Math.min(1,Math.abs(dot(a,b))));
+try{
+ const page=await browser.newPage({viewport:{width:900,height:700}});
+ await page.goto('http://127.0.0.1:8080/entity-experimental.html?autotest=1');
+ await page.waitForFunction(()=>window.__auraTest?.ready(),{},{timeout:90000});
+ const rest=[[0,1.35,0],[-.42,.78,0],[.42,.78,0],[-.65,.15,0],[.65,.15,0],[-.72,-.45,0],[.72,-.45,0],[-.23,-.45,0],[.23,-.45,0],[-.25,-1.12,0],[.25,-1.12,0],[-.25,-1.78,0],[.25,-1.78,0]];
+ const snap=()=>page.evaluate(()=>window.__auraTest.snapshot());
+ fs.mkdirSync('test-results',{recursive:true});
+ for(const [name,arms] of [['T-pose',[[-1,.78,0],[1,.78,0],[-1.6,.78,0],[1.6,.78,0]]],['Elbow bend',[[-.9,.3,0],[.9,.3,0],[-.9,.8,.4],[.9,.8,.4]]],['Forward reach',[[-.42,.78,.6],[.42,.78,.6],[-.42,.78,1.2],[.42,.78,1.2]]]]){
+ const p=rest.map(v=>[...v]);p.splice(3,4,...arms);
+ await page.evaluate(p=>window.__auraTest.pose(p),p);await page.waitForTimeout(1800);const s=await snap();
+ check(name,()=>{assert.equal(s.bones.length,8);for(const [i,[a,b]] of [[1,3],[2,4],[3,5],[4,6],[7,9],[8,10],[9,11],[10,12]].entries()){const d=p[b].map((x,k)=>x-p[a][k]);assert(dot(s.bones[i].direction,d)/Math.hypot(...d)>.94,s.bones[i].name+' direction mismatch');}});
+ await page.screenshot({path:'test-results/'+name.replaceAll(' ','-')+'.png'});
+ }
+ const hand=[[0,0,0]];for(let j=0;j<5;j++)for(let k=0;k<4;k++)hand.push([(j-2)*.035,.08+k*.035,0]);
+ const bent=hand.map((p,i)=>i>0&&((i-1)%4)>0?[p[0],.08+Math.sin(((i-1)%4)*.55)*.05,Math.cos(((i-1)%4)*.55)*.05-.05]:p);
+ async function feed(points){for(let i=0;i<12;i++){await page.evaluate(p=>{window.__auraTest.hand(0,p);window.__auraTest.hand(1,p.map(v=>[-v[0],v[1],v[2]]));},points);await page.waitForTimeout(80);}return snap();}
+ const open=await feed(hand),closed=await feed(bent);
+ check('Finger response',()=>{assert.equal(closed.fingers.length,30);assert(closed.fingers.filter((f,i)=>angle(f.q,open.fingers[i].q)>.08).length>=10);});
+ check('Finite normalized rotations',()=>{for(const f of [...closed.bones,...closed.fingers,...closed.hands.filter(Boolean)])assert(f.q.every(Number.isFinite)&&Math.abs(Math.hypot(...f.q)-1)<.001);});
+ await page.evaluate(()=>window.__auraTest.clearHands());await page.waitForTimeout(1800);const lost=await snap();
+ check('Hand loss recovery',()=>{for(const f of lost.fingers)assert(angle(f.q,f.rest)<.08);});
+}finally{fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/motion.json',JSON.stringify(results,null,2));await browser.close();}
+console.log(results);assert(results.length>=6&&results.every(r=>r.pass),'Motion regression failed');
