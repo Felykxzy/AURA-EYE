@@ -22,6 +22,9 @@ try{
  const lean=rest.map(v=>[...v]);for(let i=0;i<7;i++)lean[i][0]+=.35;
  await page.evaluate(p=>window.__auraTest.pose(p),lean);await page.waitForTimeout(1800);const torso=await snap();
  check('Spine lean',()=>{assert(torso.spine.length>=2);assert(torso.spine.every(r=>angle(r.q,r.rest)>.03));});
+ const twist=rest.map(v=>[...v]);twist[1][2]=.22;twist[2][2]=-.22;
+ await page.evaluate(p=>window.__auraTest.pose(p),twist);await page.waitForTimeout(1800);const twisted=await snap();
+ check('Relative torso twist',()=>assert(twisted.spine.every(r=>angle(r.q,r.rest)>.05)));
  const raised=rest.map(v=>[...v]);raised[3]=[-.65,1.35,0];raised[4]=[.65,1.35,0];raised[5]=[-.65,1.9,0];raised[6]=[.65,1.9,0];
  await page.evaluate(p=>window.__auraTest.pose(p),raised);await page.waitForTimeout(1800);const shoulders=await snap();
  check('Clavicle lift',()=>{assert.equal(shoulders.shoulders.length,2);assert(shoulders.shoulders.every(r=>angle(r.q,r.rest)>.08));});
@@ -39,6 +42,9 @@ try{
  check('Face morph mapping',()=>assert(jaw,'jawOpen missing'));
  if(jaw){for(let i=0;i<12;i++){await page.evaluate(k=>window.__auraTest.face({[k]:.8}),jaw);await page.waitForTimeout(80);}const active=await snap();check('Face response',()=>assert(active.morphs[0][jaw]>.65));await page.waitForTimeout(1800);const idle=await snap();check('Face loss recovery',()=>assert(idle.morphs[0][jaw]<.05));}
 
+ const blink=keys.find(k=>k.toLowerCase()==='eyeblinkleft'),other=keys.find(k=>k.toLowerCase()==='eyeblinkright');
+ check('Independent blink mapping',()=>assert(blink&&other));
+ if(blink&&other){for(let i=0;i<12;i++){await page.evaluate(k=>window.__auraTest.face({[k]:.9}),blink);await page.waitForTimeout(80);}const eyes=await snap();check('Independent blink response',()=>{assert(eyes.morphs[0][blink]>.7);assert(eyes.morphs[0][other]<.05);});}
  check('All finger groups present',()=>{for(const side of ['left','right'])for(const digit of ['thumb','index','middle','ring','pinky'])assert.equal(closed.fingers.filter(f=>f.name.toLowerCase().includes(side)&&f.name.toLowerCase().includes(digit)).length,3);});
  check('Finger response',()=>{assert.equal(closed.fingers.length,30);assert(closed.fingers.filter((f,i)=>angle(f.q,open.fingers[i].q)>.08).length>=10);});
  check('Finite normalized rotations',()=>{for(const f of [...closed.bones,...closed.fingers,...closed.hands.filter(Boolean)])assert(f.q.every(Number.isFinite)&&Math.abs(Math.hypot(...f.q)-1)<.001);});
