@@ -31,6 +31,8 @@ try{
  const squat=rest.map(v=>[...v]);squat[9]=[-.25,-.85,.55];squat[10]=[.25,-.85,.55];squat[11]=[-.25,-1.45,.1];squat[12]=[.25,-1.45,.1];
  await page.evaluate(p=>window.__auraTest.pose(p),squat);await page.waitForTimeout(1800);const legs=await snap();
  check('Bent knees and hips',()=>{for(const [i,a,b] of [[4,7,9],[5,8,10],[6,9,11],[7,10,12]]){const d=squat[b].map((x,k)=>x-squat[a][k]);assert(dot(legs.bones[i].direction,d)/Math.hypot(...d)>.94);}});
+ for(let i=0;i<12;i++){await page.evaluate(()=>window.__auraTest.feet([[.5,0,.5],[-.5,0,.5]]));await page.waitForTimeout(80);}const feet=await snap();check('Foot orientation',()=>{assert.equal(feet.feet.filter(Boolean).length,2);assert(feet.feet.every(f=>angle(f.q,f.rest)>.1));});
+ await page.waitForTimeout(1800);const neutralFeet=await snap();check('Foot loss recovery',()=>assert(neutralFeet.feet.every(f=>angle(f.q,f.rest)<.08)));
  const hand=[[0,0,0]];for(let j=0;j<5;j++)for(let k=0;k<4;k++)hand.push([(j-2)*.035,.08+k*.035,0]);
  const bent=hand.map((p,i)=>i>0&&((i-1)%4)>0?[p[0],.08+Math.sin(((i-1)%4)*.55)*.05,Math.cos(((i-1)%4)*.55)*.05-.05]:p);
  async function feed(points){for(let i=0;i<12;i++){await page.evaluate(p=>{window.__auraTest.hand(0,p);window.__auraTest.hand(1,p.map(v=>[-v[0],v[1],v[2]]));},points);await page.waitForTimeout(80);}return snap();}
@@ -45,6 +47,8 @@ try{
  const blink=keys.find(k=>k.toLowerCase()==='eyeblinkleft'),other=keys.find(k=>k.toLowerCase()==='eyeblinkright');
  check('Independent blink mapping',()=>assert(blink&&other));
  if(blink&&other){for(let i=0;i<12;i++){await page.evaluate(k=>window.__auraTest.face({[k]:.9}),blink);await page.waitForTimeout(80);}const eyes=await snap();check('Independent blink response',()=>{assert(eyes.morphs[0][blink]>.7);assert(eyes.morphs[0][other]<.05);});}
+ const gaze=keys.filter(k=>/^eyelook/i.test(k));check('Gaze morph mapping',()=>assert(gaze.length>=8));
+ for(let i=0;i<12;i++){await page.evaluate(ks=>window.__auraTest.face(Object.fromEntries(ks.map(k=>[k,.6]))),keys);await page.waitForTimeout(80);}const allFace=await snap();check('All 52 morph channels',()=>{assert.equal(keys.length,52);assert(keys.every(k=>allFace.morphs[0][k]>.45));});
  check('All finger groups present',()=>{for(const side of ['left','right'])for(const digit of ['thumb','index','middle','ring','pinky'])assert.equal(closed.fingers.filter(f=>f.name.toLowerCase().includes(side)&&f.name.toLowerCase().includes(digit)).length,3);});
  check('Finger response',()=>{assert.equal(closed.fingers.length,30);assert(closed.fingers.filter((f,i)=>angle(f.q,open.fingers[i].q)>.08).length>=10);});
  check('Finite normalized rotations',()=>{for(const f of [...closed.bones,...closed.fingers,...closed.hands.filter(Boolean)])assert(f.q.every(Number.isFinite)&&Math.abs(Math.hypot(...f.q)-1)<.001);});
