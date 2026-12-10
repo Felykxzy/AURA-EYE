@@ -54,5 +54,12 @@ try{
  check('Finite normalized rotations',()=>{for(const f of [...closed.bones,...closed.fingers,...closed.hands.filter(Boolean)])assert(f.q.every(Number.isFinite)&&Math.abs(Math.hypot(...f.q)-1)<.001);});
  await page.evaluate(()=>window.__auraTest.clearHands());await page.waitForTimeout(1800);const lost=await snap();
  check('Hand loss recovery',()=>{for(const f of lost.fingers)assert(angle(f.q,f.rest)<.08);});
+ const sweep=[];for(let k=0;k<=12;k++){const t=k*Math.PI/12,p=rest.map(v=>[...v]);for(let side=0;side<2;side++){const sign=side?1:-1; p[3+side]=[sign*(.42+.58*Math.sin(t)),.78-.58*Math.cos(t),0];p[5+side]=[sign*(.42+1.18*Math.sin(t)),.78-1.18*Math.cos(t),0];}await page.evaluate(p=>window.__auraTest.pose(p),p);await page.waitForTimeout(450);sweep.push(await snap());}
+ check('Arm sweep continuity',()=>{for(let k=1;k<sweep.length;k++)for(let i=0;i<4;i++)assert(angle(sweep[k].bones[i].q,sweep[k-1].bones[i].q)<1.6,'Arm rotation jump');});
+ await page.waitForTimeout(1800);const stillA=await snap();await page.waitForTimeout(600);const stillB=await snap();
+ check('Static pose stability',()=>{for(let i=0;i<8;i++)assert(angle(stillA.bones[i].q,stillB.bones[i].q)<.08);});
+ check('Finger joint swing limits',()=>{for(const state of [open,closed,rotated])for(const [i,f] of state.fingers.entries()){const j=Math.floor((i%15)/3),k=i%3,limit=j===0?1.45:k===0?1.65:k===1?1.8:1.45;assert(angle(f.q,f.rest)<=limit+.02,f.name);}});
+ await page.evaluate(p=>window.__auraTest.pose(p),rest);await page.waitForTimeout(1800);const recovered=await snap();
+ check('Rapid pose recovery',()=>{for(const [i,[a,b]] of [[1,3],[2,4],[3,5],[4,6],[7,9],[8,10],[9,11],[10,12]].entries()){const d=rest[b].map((x,k)=>x-rest[a][k]);assert(dot(recovered.bones[i].direction,d)/Math.hypot(...d)>.94);}});
 }finally{fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/motion.json',JSON.stringify(results,null,2));await browser.close();}
 console.log(results);assert(results.length>=6&&results.every(r=>r.pass),'Motion regression failed');
