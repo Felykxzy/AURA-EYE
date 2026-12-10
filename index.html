@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),c=$('c'),gl=c.getContext('webgl',{alpha:
 try{if(!gl)throw Error('WebGL unavailable');
 const vs='attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 const fs=`precision highp float;
-uniform vec2 resolution,look;uniform vec3 tint;uniform float time,scale,brightness,density,bg,live,mirror;uniform sampler2D atlas;
+uniform vec2 resolution,look;uniform vec3 tint;uniform float time,scale,brightness,density,bg,live,mirror,dilation;uniform sampler2D atlas;
 float sat(float x){return clamp(x,0.,1.);}
 vec3 eye(vec2 p){float rot=look.x*.13+sin(time*.5)*.025;p=mat2(cos(rot),-sin(rot),sin(rot),cos(rot))*p;
 float blink=1.-.98*exp(-pow(abs((mod(time+1.,6.8)-6.45)/.12),2.));
@@ -11,7 +11,7 @@ float edge=.53*pow(max(0.,1.-pow(abs(p.x),1.7)),.65)*blink;
 if(abs(p.x)>=1.||abs(p.y)>=edge)return vec3(0.);
 float z=sqrt(max(0.,1.-dot(p,p))),yaw=look.x*.65,pitch=look.y*.45;
 float nx=p.x*cos(yaw)-z*sin(yaw),nz=p.x*sin(yaw)+z*cos(yaw),ny=p.y*cos(pitch)-nz*sin(pitch);
-float r=length(vec2(nx,ny)),a=atan(ny,nx),flow=time*live,pupil=.22+.022*sin(flow*1.2),shade=sat(.65+.35*z-.32*p.y),lid=sat((edge-abs(p.y))*23.);
+float r=length(vec2(nx,ny)),a=atan(ny,nx),flow=time*live,pupil=.22+.022*sin(flow*1.2)+dilation*.19,shade=sat(.65+.35*z-.32*p.y),lid=sat((edge-abs(p.y))*23.);
 vec3 col=vec3(.006);
 if(r>=pupil&&r<.64){float q=(r-pupil)/(.64-pupil),f=.5+.25*sin(a*27.+sin(a*7.)*2.+q*5.)+.13*sin(a*79.+q*16.)+.12*sin(a*151.-q*9.+flow*.6);col=(tint*sat(f)*shade*sat((1.-q)*14.)+vec3(1.,.92,.83)*pow(sat(f),4.)*.8)*lid;}
 else if(r>=.64)col=vec3(1.,.94,.89)*shade*lid*(.85+.15*sin(p.x*9.));
@@ -25,11 +25,12 @@ function shader(type,src){let s=gl.createShader(type);gl.shaderSource(s,src);gl.
 let p=gl.createProgram();gl.attachShader(p,shader(gl.VERTEX_SHADER,vs));gl.attachShader(p,shader(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);
 let b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);let loc=gl.getAttribLocation(p,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
 let a=document.createElement('canvas');a.width=384;a.height=48;let g=a.getContext('2d');g.fillStyle='black';g.fillRect(0,0,384,48);g.fillStyle='white';g.font='40px monospace';g.textAlign='center';g.textBaseline='middle';Array.from(' .,:;+=ox%#@').forEach((v,i)=>g.fillText(v,i*32+16,24));let tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,a);for(let k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);for(let k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
-let u={};for(let k of ['resolution','look','tint','time','scale','brightness','density','bg','live','mirror','atlas'])u[k]=gl.getUniformLocation(p,k);gl.uniform1i(u.atlas,0);
+let u={};for(let k of ['resolution','look','tint','time','scale','brightness','density','bg','live','mirror','dilation','atlas'])u[k]=gl.getUniformLocation(p,k);gl.uniform1i(u.atlas,0);
 for(let e of document.querySelectorAll('input,select')){try{let v=localStorage.getItem(e.id);if(v!==null){if(e.type==='checkbox')e.checked=v==='true';else e.value=v}}catch{}e.onchange=()=>{try{localStorage.setItem(e.id,e.type==='checkbox'?e.checked:e.value)}catch{}}}
 let tx=0,ty=0,lx=0,ly=0,last=-5000,prev=0,t=0,paused=false;c.onpointerdown=c.onpointermove=e=>{tx=e.clientX/c.clientWidth*2-1;ty=e.clientY/c.clientHeight*2-1;last=performance.now()};$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Продолжить':'Пауза'};$('full').onclick=async()=>{try{await document.documentElement.requestFullscreen()}catch{$('status').textContent='Fullscreen unavailable'}};
+let dilation=0,targetDilation=0;
 let stream=null, detector=null, video=null, busy=false, lastDetect=0, lastVideo=-1;
-function stopCamera(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(video){video.pause();video.srcObject=null}if(detector)detector.close();detector=null;$('camera').textContent='Включить руку';}
+function stopCamera(){targetDilation=0;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(video){video.pause();video.srcObject=null}if(detector)detector.close();detector=null;$('camera').textContent='Включить руку';}
 $('camera').onclick=async()=>{if(busy)return;if(stream){stopCamera();$('camstatus').textContent='Камера выключена';return}busy=true;$('camera').disabled=true;try{
 $('camstatus').textContent='Загрузка распознавания…';
 const m=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm');
@@ -40,7 +41,7 @@ video=document.createElement('video');video.muted=true;video.playsInline=true;vi
 }catch(e){stopCamera();$('camstatus').textContent='Ошибка: '+e.message}finally{busy=false;$('camera').disabled=false}};
 window.addEventListener('pagehide',stopCamera);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)stopCamera()});
-function track(ms){if(!stream||!detector||!video||video.readyState<2||ms-lastDetect<65||video.currentTime===lastVideo)return;lastDetect=ms;lastVideo=video.currentTime;try{const p=detector.detectForVideo(video,ms).landmarks[0];if(p){tx=1-2*p[9].x;ty=2*p[9].y-1;last=ms;$('camstatus').textContent='Ладонь обнаружена'}else $('camstatus').textContent='Покажи ладонь камере'}catch(e){stopCamera();$('camstatus').textContent='Ошибка распознавания: '+e.message}}
-function frame(ms){requestAnimationFrame(frame);if(ms-prev<1000/+$('fps').value-1)return;if(!paused&&!document.hidden)t+=Math.min(.05,(ms-prev)/1000);prev=ms;if(document.hidden)return;track(ms);let d=Math.min(devicePixelRatio||1,2),w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d);if(!w||!h)return;if(c.width!==w||c.height!==h){c.width=w;c.height=h}gl.viewport(0,0,w,h);if(ms-last>1800){tx=Math.sin(t*.57)*.6;ty=Math.sin(t*.39)*.35}if(!paused){lx+=(tx-lx)*.05;ly+=(ty-ly)*.05}gl.uniform2f(u.resolution,w,h);gl.uniform2f(u.look,lx,ly);let n=parseInt($('color').value.slice(1),16);gl.uniform3f(u.tint,(n>>16)/255,((n>>8)&255)/255,(n&255)/255);let vals={time:t,scale:+$('size').value,brightness:+$('bright').value,density:+$('density').value,bg:+$('bg').checked,live:+$('live').checked,mirror:+$('mirror').checked};for(let k in vals)gl.uniform1f(u[k],vals[k]);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}$('status').textContent='WebGL · GPU';requestAnimationFrame(frame);
+function track(ms){if(!stream||!detector||!video||video.readyState<2||ms-lastDetect<65||video.currentTime===lastVideo)return;lastDetect=ms;lastVideo=video.currentTime;try{const p=detector.detectForVideo(video,ms).landmarks[0];if(p){const aspect=video.videoWidth/video.videoHeight||1;const span=Math.hypot((p[0].x-p[9].x)*aspect,p[0].y-p[9].y);targetDilation=Math.max(0,Math.min(1,(span-.09)/.27));tx=1-2*p[9].x;ty=2*p[9].y-1;last=ms;$('camstatus').textContent='Ладонь обнаружена'}else {targetDilation=0;$('camstatus').textContent='Покажи ладонь камере'}}catch(e){stopCamera();$('camstatus').textContent='Ошибка распознавания: '+e.message}}
+function frame(ms){requestAnimationFrame(frame);if(ms-prev<1000/+$('fps').value-1)return;if(!paused&&!document.hidden)t+=Math.min(.05,(ms-prev)/1000);prev=ms;if(document.hidden)return;track(ms);let d=Math.min(devicePixelRatio||1,2),w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d);if(!w||!h)return;if(c.width!==w||c.height!==h){c.width=w;c.height=h}gl.viewport(0,0,w,h);if(ms-last>1800){tx=Math.sin(t*.57)*.6;ty=Math.sin(t*.39)*.35}if(!paused){dilation+=(targetDilation-dilation)*.075;lx+=(tx-lx)*.05;ly+=(ty-ly)*.05}gl.uniform2f(u.resolution,w,h);gl.uniform2f(u.look,lx,ly);let n=parseInt($('color').value.slice(1),16);gl.uniform3f(u.tint,(n>>16)/255,((n>>8)&255)/255,(n&255)/255);let vals={time:t,scale:+$('size').value,brightness:+$('bright').value,density:+$('density').value,bg:+$('bg').checked,live:+$('live').checked,mirror:+$('mirror').checked,dilation};for(let k in vals)gl.uniform1f(u[k],vals[k]);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}$('status').textContent='WebGL · GPU';requestAnimationFrame(frame);
 }catch(e){$('status').textContent=e.message;document.querySelector('details').open=true}
 </script></html>
