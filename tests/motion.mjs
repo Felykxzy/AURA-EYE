@@ -23,6 +23,12 @@ try{
  const bent=hand.map((p,i)=>i>0&&((i-1)%4)>0?[p[0],.08+Math.sin(((i-1)%4)*.55)*.05,Math.cos(((i-1)%4)*.55)*.05-.05]:p);
  async function feed(points){for(let i=0;i<12;i++){await page.evaluate(p=>{window.__auraTest.hand(0,p);window.__auraTest.hand(1,p.map(v=>[-v[0],v[1],v[2]]));},points);await page.waitForTimeout(80);}return snap();}
  const open=await feed(hand),closed=await feed(bent);
+ const rotated=await feed(hand.map(([x,y,z])=>[z,y,-x]));
+ check('Palm rotation response',()=>{assert.equal(rotated.hands.filter(Boolean).length,2);for(let i=0;i<2;i++)assert(angle(open.hands[i].q,rotated.hands[i].q)>.5,'Palm did not rotate');});
+ const face=await snap();const keys=Object.keys(face.morphs[0]||{});const jaw=keys.find(k=>k.toLowerCase()==='jawopen');
+ check('Face morph mapping',()=>assert(jaw,'jawOpen missing'));
+ if(jaw){for(let i=0;i<12;i++){await page.evaluate(k=>window.__auraTest.face({[k]:.8}),jaw);await page.waitForTimeout(80);}const active=await snap();check('Face response',()=>assert(active.morphs[0][jaw]>.65));await page.waitForTimeout(1800);const idle=await snap();check('Face loss recovery',()=>assert(idle.morphs[0][jaw]<.05));}
+
  check('Finger response',()=>{assert.equal(closed.fingers.length,30);assert(closed.fingers.filter((f,i)=>angle(f.q,open.fingers[i].q)>.08).length>=10);});
  check('Finite normalized rotations',()=>{for(const f of [...closed.bones,...closed.fingers,...closed.hands.filter(Boolean)])assert(f.q.every(Number.isFinite)&&Math.abs(Math.hypot(...f.q)-1)<.001);});
  await page.evaluate(()=>window.__auraTest.clearHands());await page.waitForTimeout(1800);const lost=await snap();
