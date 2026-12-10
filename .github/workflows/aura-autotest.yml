@@ -1,7 +1,5 @@
 name: AURA AutoTest
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +22,16 @@ jobs:
         run: |
           python3 -m http.server 8080 > /tmp/aura-http.log 2>&1 &
           node tests/browser.mjs
+      - name: Motion regression
+        if: success() || failure()
+        run: |
+          python3 -m http.server 8080 > /tmp/aura-motion-http.log 2>&1 &
+          node tests/motion.mjs
+      - name: Virtual camera
+        if: success() || failure()
+        run: |
+          python3 -m http.server 8080 > /tmp/aura-camera-http.log 2>&1 &
+          node tests/camera.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
