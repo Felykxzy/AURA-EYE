@@ -19,6 +19,12 @@ try{
  check(name,()=>{assert.equal(s.bones.length,8);for(const [i,[a,b]] of [[1,3],[2,4],[3,5],[4,6],[7,9],[8,10],[9,11],[10,12]].entries()){const d=p[b].map((x,k)=>x-p[a][k]);assert(dot(s.bones[i].direction,d)/Math.hypot(...d)>.94,s.bones[i].name+' direction mismatch');}});
  await page.screenshot({path:'test-results/'+name.replaceAll(' ','-')+'.png'});
  }
+ const lean=rest.map(v=>[...v]);for(let i=0;i<7;i++)lean[i][0]+=.35;
+ await page.evaluate(p=>window.__auraTest.pose(p),lean);await page.waitForTimeout(1800);const torso=await snap();
+ check('Spine lean',()=>{assert(torso.spine.length>=2);assert(torso.spine.every(r=>angle(r.q,r.rest)>.03));});
+ const raised=rest.map(v=>[...v]);raised[3]=[-.65,1.35,0];raised[4]=[.65,1.35,0];raised[5]=[-.65,1.9,0];raised[6]=[.65,1.9,0];
+ await page.evaluate(p=>window.__auraTest.pose(p),raised);await page.waitForTimeout(1800);const shoulders=await snap();
+ check('Clavicle lift',()=>{assert.equal(shoulders.shoulders.length,2);assert(shoulders.shoulders.every(r=>angle(r.q,r.rest)>.08));});
  const squat=rest.map(v=>[...v]);squat[9]=[-.25,-.85,.55];squat[10]=[.25,-.85,.55];squat[11]=[-.25,-1.45,.1];squat[12]=[.25,-1.45,.1];
  await page.evaluate(p=>window.__auraTest.pose(p),squat);await page.waitForTimeout(1800);const legs=await snap();
  check('Bent knees and hips',()=>{for(const [i,a,b] of [[4,7,9],[5,8,10],[6,9,11],[7,10,12]]){const d=squat[b].map((x,k)=>x-squat[a][k]);assert(dot(legs.bones[i].direction,d)/Math.hypot(...d)>.94);}});
@@ -26,6 +32,7 @@ try{
  const bent=hand.map((p,i)=>i>0&&((i-1)%4)>0?[p[0],.08+Math.sin(((i-1)%4)*.55)*.05,Math.cos(((i-1)%4)*.55)*.05-.05]:p);
  async function feed(points){for(let i=0;i<12;i++){await page.evaluate(p=>{window.__auraTest.hand(0,p);window.__auraTest.hand(1,p.map(v=>[-v[0],v[1],v[2]]));},points);await page.waitForTimeout(80);}return snap();}
  const open=await feed(hand),closed=await feed(bent);
+ for(let digit=0;digit<5;digit++){const baseline=await feed(hand);const single=await feed(hand.map((p,i)=>i>=1+digit*4&&i<5+digit*4?bent[i]:p));check('Independent digit '+digit,()=>{for(let side=0;side<2;side++){const start=side*15+digit*3;assert(single.fingers.slice(start,start+3).some((f,i)=>angle(f.q,baseline.fingers[start+i].q)>.08));for(let j=0;j<15;j++)if(Math.floor(j/3)!==digit)assert(angle(single.fingers[side*15+j].q,baseline.fingers[side*15+j].q)<.15);}});}
  const rotated=await feed(hand.map(([x,y,z])=>[z,y,-x]));
  check('Palm rotation response',()=>{assert.equal(rotated.hands.filter(Boolean).length,2);for(let i=0;i<2;i++)assert(angle(open.hands[i].q,rotated.hands[i].q)>.5,'Palm did not rotate');});
  const face=await snap();const keys=Object.keys(face.morphs[0]||{});const jaw=keys.find(k=>k.toLowerCase()==='jawopen');
