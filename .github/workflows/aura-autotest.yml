@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   autotest:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -20,19 +20,21 @@ jobs:
         run: |
           npm install --no-save playwright@1.51.1
           npx playwright install --with-deps chromium
-      - name: AutoTest and benchmark
+      - name: Start test server
+        id: server
         run: |
           python3 -m http.server 8080 > /tmp/aura-http.log 2>&1 &
-          node tests/browser.mjs
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8080/ >/dev/null && exit 0; sleep 1; done
+          exit 1
+      - name: AutoTest and benchmark
+        run: node tests/browser.mjs
       - name: Motion regression
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         run: |
-          python3 -m http.server 8080 > /tmp/aura-motion-http.log 2>&1 &
           node tests/motion.mjs
       - name: Virtual camera
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         run: |
-          python3 -m http.server 8080 > /tmp/aura-camera-http.log 2>&1 &
           node tests/camera.mjs
       - uses: actions/upload-artifact@v4
         if: always()
