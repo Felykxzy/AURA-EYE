@@ -14,13 +14,13 @@ async function screenshotRange(page){
  return page.evaluate(async b64=>{const img=new Image();img.src='data:image/png;base64,'+b64;await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');x.drawImage(img,0,0);const d=x.getImageData(0,0,c.width,c.height).data;let min=255,max=0;for(let i=0;i<d.length;i+=4){const v=d[i];if(v<min)min=v;if(v>max)max=v}return max-min},png.toString('base64'));
 }
 
-async function bench(mode){
+async function bench(mode,scale=1){
  const page=await browser.newPage({viewport:{width:900,height:700}});
  const errors=[],consoleErrors=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource|favicon/i.test(m.text()))consoleErrors.push(m.text())});
  try{
-  await page.goto('http://127.0.0.1:8080/entity-experimental.html?fixedQuality=1&autotest=1'+(mode==='copy'?'&copy=1':mode==='gpu'?'&gpuprofile=1':''));
+  await page.goto('http://127.0.0.1:8080/entity-experimental.html?fixedQuality=1&autotest=1'+(mode==='copy'?'&copy=1':mode==='gpu'?'&gpuprofile=1':'')+(scale!==1?'&scale='+scale:''));
   await page.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('Кости пальцев: 30'),{},{timeout:90000});
   const actualMode=await page.evaluate(()=>window.__auraTest.mode());
   const expectedMode=mode==='copy'?'copy':'direct';assert.equal(actualMode,expectedMode,'Output mode mismatch: requested '+mode+', got '+actualMode);
@@ -30,9 +30,9 @@ async function bench(mode){
   if(mode==='copy')pixelRange=await page.evaluate(()=>{const c=document.querySelector('#out'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let min=255,max=0;for(let i=0;i<d.length;i+=4){const v=d[i];if(v<min)min=v;if(v>max)max=v}return max-min});
   else pixelRange=(await page.evaluate(()=>window.__auraTest.readback())).range;
   const screenRange=await screenshotRange(page);
-  await page.screenshot({path:'test-results/avatar-'+mode+'.png'});
-  if(mode==='direct')await page.screenshot({path:'test-results/avatar.png'});
-  return {mode,...metrics,pixelRange,screenRange,errors,consoleErrors};
+  await page.screenshot({path:'test-results/avatar-'+mode+(scale===1?'':'-scale'+scale)+'.png'});
+  if(mode==='direct'&&scale===1)await page.screenshot({path:'test-results/avatar.png'});
+  return {mode,scale,...metrics,pixelRange,screenRange,errors,consoleErrors};
  }finally{await page.close()}
 }
 
@@ -42,16 +42,20 @@ try{
  for(let r=0;r<ROUNDS;r++)for(const mode of ['direct','copy',...(r<2?['gpu']:[])])results[mode].push(await bench(mode));
 }catch(e){failure=e}
 
+// Render-scale comparison (indicative, one run each; scale 1 = the 3-round direct result above).
+const scalePass=[];
+if(!failure)try{for(const sc of [.85,.75,.6])scalePass.push(await bench('direct',sc))}catch(e){failure=e}
+
 const summarize=list=>{if(!list.length)return null;const mid=[...list].sort((a,b)=>a.fps-b.fps)[Math.floor(list.length/2)];return {fps:round(median(list.map(r=>r.fps))),p95FrameMs:round(median(list.map(r=>r.p95FrameMs))),fpsRounds:list.map(r=>round(r.fps)),cpuMsPerFrame:round(mid.profile.rigMs+mid.profile.renderMs+mid.profile.copyMs,3),profile:mid.profile,gpu:mid.gpu,pixelRange:Math.min(...list.map(r=>r.pixelRange)),screenRange:Math.min(...list.map(r=>r.screenRange))}};
 const direct=summarize(results.direct),copy=summarize(results.copy),gpuPass=summarize(results.gpu);
-const errors=[...results.direct,...results.copy,...results.gpu].flatMap(r=>r.errors);
-const consoleErrors=[...results.direct,...results.copy,...results.gpu].flatMap(r=>r.consoleErrors);
+const errors=[...results.direct,...results.copy,...results.gpu,...scalePass].flatMap(r=>r.errors);
+const consoleErrors=[...results.direct,...results.copy,...results.gpu,...scalePass].flatMap(r=>r.consoleErrors);
 const primary=results.direct.length?[...results.direct].sort((a,b)=>a.fps-b.fps)[Math.floor(results.direct.length/2)]:null;
-const comparison={rounds:ROUNDS,direct,copy,directVsCopyFpsPct:direct&&copy?round((direct.fps/copy.fps-1)*100,1):null,gpuProfile:gpuPass&&{...gpuPass,queryOverheadPct:direct?round((gpuPass.fps/direct.fps-1)*100,1):null},note:'CI uses SwiftShader (software GL): GPU timer queries are usually unsupported there and FPS is not representative of real devices.'};
+const comparison={rounds:ROUNDS,direct,copy,scales:direct?[{scale:1,fps:direct.fps,p95FrameMs:direct.p95FrameMs,renderMs:round(direct.profile.renderMs,3)},...scalePass.map(r=>({scale:r.scale,fps:round(r.fps),p95FrameMs:round(r.p95FrameMs),renderMs:round(r.profile.renderMs,3),pixelRange:r.pixelRange,screenRange:r.screenRange}))]:null,directVsCopyFpsPct:direct&&copy?round((direct.fps/copy.fps-1)*100,1):null,gpuProfile:gpuPass&&{...gpuPass,queryOverheadPct:direct?round((gpuPass.fps/direct.fps-1)*100,1):null},note:'CI uses SwiftShader (software GL): GPU timer queries are usually unsupported there and FPS is not representative of real devices.'};
 fs.writeFileSync('test-results/benchmark.json',JSON.stringify({metrics:primary&&{fps:primary.fps,p95FrameMs:primary.p95FrameMs,runs:primary.runs,profile:primary.profile,gpu:gpuPass?gpuPass.gpu:primary.gpu,pixelRange:direct.pixelRange,screenRange:direct.screenRange},comparison,errors,consoleErrors,failure:failure&&failure.message},null,2));
 console.log(JSON.stringify(comparison,null,2));
 // One-line summary so results can be read from the check-run annotations without downloading artifacts.
-console.log('::notice title=AURA benchmark::'+JSON.stringify({direct:direct&&{fps:direct.fps,rounds:direct.fpsRounds,p95:direct.p95FrameMs,cpu:direct.cpuMsPerFrame,px:direct.pixelRange,shot:direct.screenRange},copy:copy&&{fps:copy.fps,rounds:copy.fpsRounds,p95:copy.p95FrameMs,cpu:copy.cpuMsPerFrame,px:copy.pixelRange,shot:copy.screenRange},pct:comparison.directVsCopyFpsPct,gpuPass:gpuPass&&{fps:gpuPass.fps,rounds:gpuPass.fpsRounds,p95:gpuPass.p95FrameMs,gpu:gpuPass.gpu,overheadPct:comparison.gpuProfile.queryOverheadPct,px:gpuPass.pixelRange,shot:gpuPass.screenRange},errors:errors.length,consoleErrors:consoleErrors.length,failure:failure&&failure.message}));
+console.log('::notice title=AURA benchmark::'+JSON.stringify({direct:direct&&{fps:direct.fps,rounds:direct.fpsRounds,p95:direct.p95FrameMs,cpu:direct.cpuMsPerFrame,px:direct.pixelRange,shot:direct.screenRange},copy:copy&&{fps:copy.fps,rounds:copy.fpsRounds,p95:copy.p95FrameMs,cpu:copy.cpuMsPerFrame,px:copy.pixelRange,shot:copy.screenRange},pct:comparison.directVsCopyFpsPct,scales:comparison.scales&&comparison.scales.map(s=>[s.scale,s.fps,s.p95FrameMs]),gpuPass:gpuPass&&{fps:gpuPass.fps,rounds:gpuPass.fpsRounds,p95:gpuPass.p95FrameMs,gpu:gpuPass.gpu,overheadPct:comparison.gpuProfile.queryOverheadPct,px:gpuPass.pixelRange,shot:gpuPass.screenRange},errors:errors.length,consoleErrors:consoleErrors.length,failure:failure&&failure.message}));
 await browser.close();
 if(failure){console.log('::error title=AURA benchmark failed::'+String(failure.message).split('\n')[0]);throw failure}
 assert(direct.fps>=10,'FPS below minimum CI floor');
@@ -61,5 +65,6 @@ assert(copy.pixelRange>10,'Blank render (copy fallback)');
 assert(copy.screenRange>10,'Blank render (copy fallback, screenshot)');
 assert(gpuPass.pixelRange>10,'Blank render (gpu profiling pass)');
 assert(gpuPass.screenRange>10,'Blank render (gpu profiling pass, screenshot)');
+assert(scalePass.every(r=>r.pixelRange>10&&r.screenRange>10),'Blank render at reduced render scale');
 assert.deepEqual(errors,[]);
 assert.deepEqual(consoleErrors.filter(m=>/webgl|gl_|three/i.test(m)),[]);
