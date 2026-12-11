@@ -58,6 +58,9 @@ jobs:
         if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         run: |
           node tests/camera.mjs
+      - name: NME comparison
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        run: node tests/nme.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
