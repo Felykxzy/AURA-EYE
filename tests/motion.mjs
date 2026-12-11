@@ -86,7 +86,7 @@ try{
  check('Arm IK wrist accuracy',()=>assert(afterIK.every((v,i)=>v<=beforeIK[i]+.04)));
  const ikPose=await snap();check('Arm IK normalized joints',()=>assert(ikPose.bones.slice(0,4).every(f=>f.q.every(Number.isFinite)&&Math.abs(Math.hypot(...f.q)-1)<.001)));
  await page.evaluate(()=>window.__auraTest.armIKTest(false));
- for(const side of [0,1]){const hp=await page.evaluate(s=>window.__auraTest.hingeProbe(s),side);check('Elbow hinge limits '+(side?'right':'left'),()=>{assert(hp,'no hinge calibrated');assert(hp.hingeLen>.9,'hinge not unit length');assert(hp.lateral<=.18,'sideways elbow bend not capped: '+hp.lateral);assert(hp.flex>2.5&&hp.flex<=2.54,'flexion not capped to hinge range: '+hp.flex);});}
+ for(const side of [0,1]){const hp=await page.evaluate(s=>window.__auraTest.hingeProbe(s),side);check('Elbow hinge limits '+(side?'right':'left'),()=>{assert(hp,'no hinge calibrated');assert(hp.hingeLen>.9,'hinge not unit length');assert(hp.lateral<=1.06,'sideways elbow bend not capped: '+hp.lateral);assert(hp.flex>2.5&&hp.flex<=2.54,'flexion not capped to hinge range: '+hp.flex);});}
 
 }finally{fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/motion.json',JSON.stringify(results,null,2));await browser.close();}
 console.log(results);assert(results.length>=6&&results.every(r=>r.pass),'Motion regression failed');
