@@ -36,6 +36,11 @@ jobs:
         if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         run: |
           node tests/stability.mjs
+      - name: Render cost breakdown (informational)
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          node tests/diagnose.mjs
       - name: Virtual camera
         if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         run: |
