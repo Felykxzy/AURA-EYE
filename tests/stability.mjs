@@ -27,7 +27,7 @@ async function screenRange(){
 const mem=()=>page.evaluate(()=>{window.gc&&window.gc();const m=performance.memory;return {heapMB:m?m.usedJSHeapSize/1048576:null,...window.__auraTest.resources()}});
 const qOk=s=>[...s.bones,...s.fingers,...s.spine,...s.shoulders].every(x=>x.q.length===4&&x.q.every(Number.isFinite)&&Math.abs(Math.hypot(...x.q)-1)<1e-3);
 try{
- await page.goto('http://127.0.0.1:8080/entity-experimental.html?fixedQuality=1&autotest=1'+(original?'&avatar=original':''));
+ await page.goto('http://127.0.0.1:8080/'+(process.env.AURA_ENGINE==='nme'?'neural-motion.html':'entity-experimental.html')+'?fixedQuality=1&autotest=1'+(original?'&avatar=original':''));
  await page.waitForFunction(()=>window.__auraTest?.ready(),{},{timeout:90000});
  // 1. Control poses: screenshots + blank-frame check (what the page actually shows).
  for(const [name,p] of Object.entries(POSES)){
