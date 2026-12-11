@@ -76,5 +76,16 @@ try{
  const released=await page.evaluate(()=>window.__auraTest.contacts());
  check('Lifted foot releases anchor',()=>assert.equal(released[0],null));
  await page.evaluate(()=>window.__auraTest.contactTest(false));
+ await page.evaluate(p=>{window.__auraTest.pose(p);window.__auraTest.armIKTest(false)},rest);
+ const reach=rest.map(v=>[...v]);reach[3]=[-.65,.4,.25];reach[5]=[-.55,.2,.55];reach[4]=[.65,.4,.25];reach[6]=[.55,.2,.55];
+ await page.evaluate(p=>window.__auraTest.pose(p),reach);await page.waitForTimeout(1400);
+ const beforeIK=await page.evaluate(()=>window.__auraTest.armErrors());
+ await page.evaluate(()=>window.__auraTest.armIKTest(true));await page.waitForTimeout(1800);
+ const afterIK=await page.evaluate(()=>window.__auraTest.armErrors());
+ check('Arm IK finite wrist residual',()=>assert(afterIK.every(v=>typeof v==='number'&&Number.isFinite(v))));
+ check('Arm IK wrist accuracy',()=>assert(afterIK.every((v,i)=>v<=beforeIK[i]+.04)));
+ const ikPose=await snap();check('Arm IK normalized joints',()=>assert(ikPose.bones.slice(0,4).every(f=>f.q.every(Number.isFinite)&&Math.abs(Math.hypot(...f.q)-1)<.001)));
+ await page.evaluate(()=>window.__auraTest.armIKTest(false));
+
 }finally{fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/motion.json',JSON.stringify(results,null,2));await browser.close();}
 console.log(results);assert(results.length>=6&&results.every(r=>r.pass),'Motion regression failed');
