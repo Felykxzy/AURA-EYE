@@ -1,0 +1,28 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const browser=await chromium.launch({args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const results=[];
+try{
+ for(const [name,url] of [['Alpha11','entity-experimental.html?quality=ultra'],['NME MediaPipe','neural-motion.html'],['NME MoveNet','neural-motion.html?engine=movenet']]){
+ const context=await browser.newContext({permissions:['camera'],viewport:{width:900,height:700}});
+ const page=await context.newPage(),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ const report={name,status:'FAIL'};results.push(report);
+ try{
+ await page.goto('http://127.0.0.1:8080/'+url+'&autotest=1'.replace(/^&/,url.includes('?')?'&':'?'));
+ await page.waitForFunction(()=>window.__auraTest?.ready(),null,{timeout:90000});
+ await page.click('#cam');
+ await page.waitForFunction(()=>document.querySelector('#cam')?.textContent==='Выключить',null,{timeout:180000});
+ await page.waitForTimeout(5000);
+ report.metrics=await page.evaluate(async()=>{const a=window.__auraTest.tracking(),times=[];let last=performance.now();for(let i=0;i<60;i++){await new Promise(requestAnimationFrame);const now=performance.now();times.push(now-last);last=now}const b=window.__auraTest.tracking(),seconds=times.reduce((x,y)=>x+y,0)/1000;times.sort((x,y)=>x-y);return {fps:60/seconds,p95FrameMs:times[56],trackHz:(b.frames-a.frames)/seconds,latencyMs:b.latency}});
+ assert(report.metrics.trackHz>0,'No tracking frames');
+ if(name==='NME MoveNet')assert.equal(await page.getByRole('button',{name:'MoveNet Hybrid',exact:true}).count(),1,'MoveNet fell back');
+ assert.deepEqual(errors,[]);
+ await page.click('#cam');assert.equal(await page.locator('#cam').textContent(),'Камера');
+ report.status='PASS';
+ }catch(e){report.error=e.message;report.pageErrors=errors;}
+ finally{await context.close()}
+ }
+}finally{await browser.close();fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/nme.json',JSON.stringify(results,null,2));console.log(JSON.stringify(results));}
+assert(results.every(r=>r.status==='PASS'),'NME comparison failed');
