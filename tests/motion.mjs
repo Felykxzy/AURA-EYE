@@ -86,6 +86,19 @@ try{
  check('Arm IK wrist accuracy',()=>assert(afterIK.every((v,i)=>v<=beforeIK[i]+.04)));
  const ikPose=await snap();check('Arm IK normalized joints',()=>assert(ikPose.bones.slice(0,4).every(f=>f.q.every(Number.isFinite)&&Math.abs(Math.hypot(...f.q)-1)<.001)));
  await page.evaluate(()=>window.__auraTest.armIKTest(false));
+ // Whole-body turns: shoulders and hips rotate together about the vertical axis.
+ const turnPose=deg=>{const c=Math.cos(deg*Math.PI/180),sn=Math.sin(deg*Math.PI/180);return rest.map(([x,y,z])=>[x*c+z*sn,y,-x*sn+z*c])};
+ const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+ for(const deg of [45,90,180]){
+  const p=turnPose(deg);await page.evaluate(q=>window.__auraTest.pose(q),p);await page.waitForTimeout(1500);const t=await snap();
+  const hipYaw=Math.atan2(p[7][2]-p[8][2],p[8][0]-p[7][0]);
+  check('Body turn '+deg+' degrees',()=>{assert(Math.abs(wrap(t.root.yaw-hipYaw))<.06,'root yaw '+t.root.yaw.toFixed(3)+' vs hips '+hipYaw.toFixed(3));assert(t.spine.every(r=>angle(r.q,r.rest)<.12),'spine twists against pelvis');assert(Math.abs(t.groupScale-1)<.02,'scale changed on turn: '+t.groupScale);});
+ }
+ // Continuity: a 0..180 degree sweep must advance the root yaw smoothly (no jumps or flips).
+ const turnSweep=[];for(let deg=0;deg<=180;deg+=15){const p=turnPose(deg);await page.evaluate(q=>window.__auraTest.pose(q),p);await page.waitForTimeout(900);const t=await snap();turnSweep.push({deg,yaw:t.root.yaw,scale:t.groupScale});}
+ check('Rotation sweep continuity',()=>{for(let i=1;i<turnSweep.length;i++){const step=wrap(turnSweep[i].yaw-turnSweep[i-1].yaw);assert(Math.abs(Math.abs(step)-Math.PI/12)<.1,'yaw jump at '+turnSweep[i].deg+' deg: '+step.toFixed(3));}});
+ check('Scale stable over sweep',()=>assert(turnSweep.every(s=>Math.abs(s.scale-turnSweep[0].scale)<.02),'scale drifts with angle'));
+ await page.evaluate(q=>window.__auraTest.pose(q),rest);await page.waitForTimeout(900);
  for(const side of [0,1]){const hp=await page.evaluate(s=>window.__auraTest.hingeProbe(s),side);check('Elbow hinge limits '+(side?'right':'left'),()=>{assert(hp,'no hinge calibrated');assert(hp.hingeLen>.9,'hinge not unit length');assert(hp.lateral<=1.06,'sideways elbow bend not capped: '+hp.lateral);assert(hp.flex>2.5&&hp.flex<=2.54,'flexion not capped to hinge range: '+hp.flex);});}
 
 }finally{fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/motion.json',JSON.stringify(results,null,2));await browser.close();}
