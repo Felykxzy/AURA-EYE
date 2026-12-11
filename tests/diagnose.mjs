@@ -11,7 +11,7 @@ const page=await browser.newPage({viewport:{width:900,height:700}});
 page.on('pageerror',e=>out.errors.push(e.message));
 page.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource|favicon/i.test(m.text()))out.consoleErrors.push(m.text().slice(0,200))});
 try{
- await page.goto('http://127.0.0.1:8080/entity-experimental.html?fixedQuality=1&autotest=1');
+ await page.goto('http://127.0.0.1:8080/entity-experimental.html?fixedQuality=1&autotest=1&nomorphskip=1');
  await page.waitForFunction(()=>window.__auraTest?.ready(),{},{timeout:90000});
  for(const [name,flags] of variants){
   await page.evaluate(f=>f.forEach(k=>window.__auraTest.diag(k,true)),flags);
