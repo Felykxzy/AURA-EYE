@@ -1,6 +1,8 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+const original=process.env.AURA_AVATAR==='original';
+
 const browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const results=[];
 const check=(name,fn)=>{try{fn();results.push({name,pass:true})}catch(e){results.push({name,pass:false,error:e.message})}};
@@ -8,7 +10,7 @@ const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
 const angle=(a,b)=>2*Math.acos(Math.min(1,Math.abs(dot(a,b))));
 try{
  const page=await browser.newPage({viewport:{width:900,height:700}});
- await page.goto('http://127.0.0.1:8080/entity-experimental.html?autotest=1');
+ await page.goto('http://127.0.0.1:8080/entity-experimental.html?autotest=1'+(original?'&avatar=original':''));
  await page.waitForFunction(()=>window.__auraTest?.ready(),{},{timeout:90000});
  const rest=[[0,1.35,0],[-.42,.78,0],[.42,.78,0],[-.65,.15,0],[.65,.15,0],[-.72,-.45,0],[.72,-.45,0],[-.23,-.45,0],[.23,-.45,0],[-.25,-1.12,0],[.25,-1.12,0],[-.25,-1.78,0],[.25,-1.78,0]];
  const snap=()=>page.evaluate(()=>window.__auraTest.snapshot());
@@ -45,6 +47,8 @@ try{
  const rotated=await feed(hand.map(([x,y,z])=>[z,y,-x]));
  check('Palm rotation response',()=>{assert.equal(rotated.hands.filter(Boolean).length,2);for(let i=0;i<2;i++)assert(angle(open.hands[i].q,rotated.hands[i].q)>.5,'Palm did not rotate');});
  const face=await snap();const keys=Object.keys(face.morphs[0]||{});const jaw=keys.find(k=>k.toLowerCase()==='jawopen');
+ check('Expected morph count',()=>assert.equal(keys.length,original?52:0));
+ if(original){
  check('Face morph mapping',()=>assert(jaw,'jawOpen missing'));
  if(jaw){for(let i=0;i<12;i++){await page.evaluate(k=>window.__auraTest.face({[k]:.8}),jaw);await page.waitForTimeout(80);}const active=await snap();check('Face response',()=>assert(active.morphs[0][jaw]>.65));await page.waitForTimeout(1800);const idle=await snap();check('Face loss recovery',()=>assert(idle.morphs[0][jaw]<.05));}
 
@@ -53,6 +57,7 @@ try{
  if(blink&&other){for(let i=0;i<12;i++){await page.evaluate(k=>window.__auraTest.face({[k]:.9}),blink);await page.waitForTimeout(80);}const eyes=await snap();check('Independent blink response',()=>{assert(eyes.morphs[0][blink]>.7);assert(eyes.morphs[0][other]<.05);});}
  const gaze=keys.filter(k=>/^eyelook/i.test(k));check('Gaze morph mapping',()=>assert(gaze.length>=8));
  for(let i=0;i<12;i++){await page.evaluate(ks=>window.__auraTest.face(Object.fromEntries(ks.map(k=>[k,.6]))),keys);await page.waitForTimeout(80);}const allFace=await snap();check('All 52 morph channels',()=>{assert.equal(keys.length,52);assert(keys.every(k=>allFace.morphs[0][k]>.45));});
+ }else{results.push({name:'Facial animation',pass:true,skipped:true,reason:'Brian has no facial morphs'});}
  check('All finger groups present',()=>{for(const side of ['left','right'])for(const digit of ['thumb','index','middle','ring','pinky'])assert.equal(closed.fingers.filter(f=>f.name.toLowerCase().includes(side)&&f.name.toLowerCase().includes(digit)).length,3);});
  check('Finger response',()=>{assert.equal(closed.fingers.length,30);assert(closed.fingers.filter((f,i)=>angle(f.q,open.fingers[i].q)>.08).length>=10);});
  check('Finite normalized rotations',()=>{for(const f of [...closed.bones,...closed.fingers,...closed.hands.filter(Boolean)])assert(f.q.every(Number.isFinite)&&Math.abs(Math.hypot(...f.q)-1)<.001);});
