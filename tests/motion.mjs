@@ -65,5 +65,16 @@ try{
  check('Finger joint swing limits',()=>{for(const state of [open,closed,rotated])for(const [i,f] of state.fingers.entries()){const j=Math.floor((i%15)/3),k=i%3,limit=j===0?1.45:k===0?1.65:k===1?1.8:1.45;assert(angle(f.q,f.rest)<=limit+.02,f.name);}});
  await page.evaluate(p=>window.__auraTest.pose(p),rest);await page.waitForTimeout(1800);const recovered=await snap();
  check('Rapid pose recovery',()=>{for(const [i,[a,b]] of [[1,3],[2,4],[3,5],[4,6],[7,9],[8,10],[9,11],[10,12]].entries()){const d=rest[b].map((x,k)=>x-rest[a][k]);assert(dot(recovered.bones[i].direction,d)/Math.hypot(...d)>.94);}});
+ await page.evaluate(p=>{window.__auraTest.pose(p);window.__auraTest.contactTest(true)},rest);
+ for(let i=0;i<20;i++){await page.evaluate(()=>window.__auraTest.feet([[0,0,1],[0,0,1]]));await page.waitForTimeout(80);}
+ const contacts=await page.evaluate(()=>window.__auraTest.contacts());
+ check('Independent foot anchor acquisition',()=>assert(contacts.every(Boolean)));
+ check('Planted foot IK error',()=>{for(const c of contacts){assert(c);assert(Math.hypot(...c.anchor.map((v,i)=>v-c.actual[i]))<.08);}});
+ const step=rest.map(v=>[...v]);step[11][1]+=.4;
+ await page.evaluate(p=>window.__auraTest.pose(p),step);
+ for(let i=0;i<8;i++){await page.evaluate(()=>window.__auraTest.feet([[0,0,1],[0,0,1]]));await page.waitForTimeout(80);}
+ const released=await page.evaluate(()=>window.__auraTest.contacts());
+ check('Lifted foot releases anchor',()=>assert.equal(released[0],null));
+ await page.evaluate(()=>window.__auraTest.contactTest(false));
 }finally{fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/motion.json',JSON.stringify(results,null,2));await browser.close();}
 console.log(results);assert(results.length>=6&&results.every(r=>r.pass),'Motion regression failed');
