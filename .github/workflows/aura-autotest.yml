@@ -36,6 +36,19 @@ jobs:
         if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         run: |
           node tests/stability.mjs
+      - name: Original model motion and stability
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        env:
+          AURA_AVATAR: original
+        run: |
+          mv test-results test-results-brian
+          trap 'mkdir -p test-results/original; cp -a test-results-brian/. test-results/; ' EXIT
+          node tests/motion.mjs
+          node tests/stability.mjs
+          mkdir -p test-results-original
+          cp -a test-results/. test-results-original/
+          mkdir -p test-results/original
+          cp -a test-results-original/. test-results/original/
       - name: Render cost breakdown (informational)
         if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         continue-on-error: true
