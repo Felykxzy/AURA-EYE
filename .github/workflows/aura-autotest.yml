@@ -8,7 +8,7 @@ permissions:
 jobs:
   autotest:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,6 +49,16 @@ jobs:
           cp -a test-results/. test-results-original/
           mkdir -p test-results/original
           cp -a test-results-original/. test-results/original/
+      - name: Main engine motion and stability
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        env:
+          AURA_ENGINE: nme
+        run: |
+          mv test-results test-results-baseline
+          trap 'mkdir -p test-results-baseline/nme; cp -a test-results/. test-results-baseline/nme/; rm -rf test-results; mv test-results-baseline test-results' EXIT
+          mkdir -p test-results
+          node tests/motion.mjs
+          node tests/stability.mjs
       - name: Render cost breakdown (informational)
         if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         continue-on-error: true
