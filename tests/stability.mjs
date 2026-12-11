@@ -1,6 +1,8 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+const original=process.env.AURA_AVATAR==='original';
+
 // Long-run stability, memory/resource growth, tracking-loss recovery (hands, face), rapid motion, control-pose screenshots.
 const browser=await chromium.launch({headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--enable-precise-memory-info','--js-flags=--expose-gc']});
 fs.mkdirSync('test-results',{recursive:true});
@@ -25,7 +27,7 @@ async function screenRange(){
 const mem=()=>page.evaluate(()=>{window.gc&&window.gc();const m=performance.memory;return {heapMB:m?m.usedJSHeapSize/1048576:null,...window.__auraTest.resources()}});
 const qOk=s=>[...s.bones,...s.fingers,...s.spine,...s.shoulders].every(x=>x.q.length===4&&x.q.every(Number.isFinite)&&Math.abs(Math.hypot(...x.q)-1)<1e-3);
 try{
- await page.goto('http://127.0.0.1:8080/entity-experimental.html?fixedQuality=1&autotest=1');
+ await page.goto('http://127.0.0.1:8080/entity-experimental.html?fixedQuality=1&autotest=1'+(original?'&avatar=original':''));
  await page.waitForFunction(()=>window.__auraTest?.ready(),{},{timeout:90000});
  // 1. Control poses: screenshots + blank-frame check (what the page actually shows).
  for(const [name,p] of Object.entries(POSES)){
@@ -45,8 +47,8 @@ try{
  const handActive=await fingerDev();
  await page.waitForTimeout(2000);
  const handAfter=await fingerDev();
- const keys=Object.keys((await snap()).morphs[0]);
- const morphMax=async()=>Math.max(...(await snap()).morphs.flatMap(m=>Object.values(m)));
+ const keys=Object.keys((await snap()).morphs[0]||{});
+ const morphMax=async()=>Math.max(0,...(await snap()).morphs.flatMap(m=>Object.values(m)));
  for(let i=0;i<10;i++){await page.evaluate(k=>window.__auraTest.face(Object.fromEntries(k.map(n=>[n,1]))),keys);await page.waitForTimeout(80)}
  const faceActive=await morphMax();
  await page.waitForTimeout(2000);
@@ -75,9 +77,9 @@ assert(r.poses.every(p=>p.range>10),'Blank frame in a control pose: '+JSON.strin
 assert(r.rapid.finite,'Rapid motion produced non-finite or non-unit rotations');
 assert(r.recovery.handActive>.1,'Hand data did not move the fingers: '+r.recovery.handActive);
 assert(r.recovery.handAfter<.05,'Fingers did not return to rest after hand loss: '+r.recovery.handAfter);
-assert(r.recovery.faceActive>.5,'Face data did not drive morphs: '+r.recovery.faceActive);
+if(original){assert(r.recovery.faceActive>.5,'Face data did not drive morphs: '+r.recovery.faceActive);
 assert(r.recovery.faceAfter<.02,'Morphs did not return to zero after face loss: '+r.recovery.faceAfter);
-assert(r.recovery.morphChannels>=52,'Facial channels lost: '+r.recovery.morphChannels);
+assert(r.recovery.morphChannels>=52,'Facial channels lost: '+r.recovery.morphChannels);}else{assert.equal(r.recovery.morphChannels,0);assert.equal(r.recovery.faceActive,0);assert.equal(r.recovery.faceAfter,0);}
 assert.equal(r.long.blankFrames,0,'Blank frames during long run');
 assert(r.long.maxFrameGapMs<3000,'Frame stall during long run: '+r.long.maxFrameGapMs);
 assert(r.long.finalFinite,'Non-finite rotations after long run');
