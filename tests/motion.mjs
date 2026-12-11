@@ -12,6 +12,10 @@ try{
  await page.waitForFunction(()=>window.__auraTest?.ready(),{},{timeout:90000});
  const rest=[[0,1.35,0],[-.42,.78,0],[.42,.78,0],[-.65,.15,0],[.65,.15,0],[-.72,-.45,0],[.72,-.45,0],[-.23,-.45,0],[.23,-.45,0],[-.25,-1.12,0],[.25,-1.12,0],[-.25,-1.78,0],[.25,-1.78,0]];
  const snap=()=>page.evaluate(()=>window.__auraTest.snapshot());
+ const limit=await page.evaluate(()=>window.__auraTest.jointLimitProbe());
+ check('Axial joint limit',()=>assert(Math.abs(limit-.3)<.001));
+ const metrics=await page.evaluate(()=>window.__auraTest.motionMetrics());
+ check('Finite motion diagnostics',()=>assert(Object.values(metrics).every(Number.isFinite)));
  fs.mkdirSync('test-results',{recursive:true});
  for(const [name,arms] of [['T-pose',[[-1,.78,0],[1,.78,0],[-1.6,.78,0],[1.6,.78,0]]],['Elbow bend',[[-.9,.3,0],[.9,.3,0],[-.9,.8,.4],[.9,.8,.4]]],['Forward reach',[[-.42,.78,.6],[.42,.78,.6],[-.42,.78,1.2],[.42,.78,1.2]]]]){
  const p=rest.map(v=>[...v]);p.splice(3,4,...arms);
