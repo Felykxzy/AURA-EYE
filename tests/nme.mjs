@@ -15,9 +15,10 @@ try{
  await page.click('#cam');
  await page.waitForFunction(()=>document.querySelector('#cam')?.textContent==='Выключить',null,{timeout:180000});
  await page.waitForTimeout(5000);
- report.metrics=await page.evaluate(async()=>{const a=window.__auraTest.tracking(),times=[];let last=performance.now(),lastStart=last;for(let i=0;performance.now()-lastStart<30000||i<60;i++){await new Promise(requestAnimationFrame);const now=performance.now();times.push(now-last);last=now}const b=window.__auraTest.tracking(),seconds=times.reduce((x,y)=>x+y,0)/1000;times.sort((x,y)=>x-y);return {fps:times.length/seconds,p95FrameMs:times[Math.floor((times.length-1)*.95)],trackHz:(b.frames-a.frames)/seconds,latencyMs:b.latency,moveNet:b.moveNet??null,moveDelta:(b.moveNet?.frames??0)-(a.moveNet?.frames??0)}});
+ report.metrics=await page.evaluate(async()=>{const a=window.__auraTest.tracking(),times=[];let last=performance.now(),lastStart=last;for(let i=0;performance.now()-lastStart<30000||i<60;i++){await new Promise(requestAnimationFrame);const now=performance.now();times.push(now-last);last=now}const b=window.__auraTest.tracking(),seconds=times.reduce((x,y)=>x+y,0)/1000;times.sort((x,y)=>x-y);return {fps:times.length/seconds,p95FrameMs:times[Math.floor((times.length-1)*.95)],trackHz:(b.frames-a.frames)/seconds,latencyMs:b.latency,moveNet:b.moveNet??null,moveDelta:(b.moveNet?.frames??0)-(a.moveNet?.frames??0),poseWorkerReady:b.poseWorkerReady??null,handWorker:b.handWorker??null,handDelta:(b.handWorker?.frames??0)-(a.handWorker?.frames??0),handAcceptedDelta:(b.handWorker?.frames??0)-(a.handWorker?.frames??0)-(b.handWorker?.stale??0)+(a.handWorker?.stale??0)}});
  if(name!=='MoveNet isolated')assert(report.metrics.trackHz>0,'No tracking frames');
  if(name==='NME MoveNet'||name==='NME CPU control'||name==='MoveNet isolated'){assert.equal(await page.getByRole('button',{name:'MoveNet Hybrid',exact:true}).count(),1,'MoveNet fell back');assert(report.metrics.moveNet?.active,'MoveNet not active');assert(report.metrics.moveDelta>0,'No completed MoveNet inference');}
+ if(report.metrics.handWorker?.ready)assert(report.metrics.handDelta>0,'Independent hand worker ready but no completed inference');
  assert.deepEqual(errors,[]);
  await page.click('#cam');assert.equal(await page.locator('#cam').textContent(),'Камера');
  report.status='PASS';
