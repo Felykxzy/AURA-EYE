@@ -15,9 +15,9 @@ try{
  await page.click('#cam');
  await page.waitForFunction(()=>document.querySelector('#cam')?.textContent==='Выключить',null,{timeout:180000});
  await page.waitForTimeout(5000);
- report.metrics=await page.evaluate(async()=>{const a=window.__auraTest.tracking(),times=[];let last=performance.now();for(let i=0;i<60;i++){await new Promise(requestAnimationFrame);const now=performance.now();times.push(now-last);last=now}const b=window.__auraTest.tracking(),seconds=times.reduce((x,y)=>x+y,0)/1000;times.sort((x,y)=>x-y);return {fps:60/seconds,p95FrameMs:times[56],trackHz:(b.frames-a.frames)/seconds,latencyMs:b.latency}});
+ report.metrics=await page.evaluate(async()=>{const a=window.__auraTest.tracking(),times=[];let last=performance.now(),lastStart=last;for(let i=0;performance.now()-lastStart<30000||i<60;i++){await new Promise(requestAnimationFrame);const now=performance.now();times.push(now-last);last=now}const b=window.__auraTest.tracking(),seconds=times.reduce((x,y)=>x+y,0)/1000;times.sort((x,y)=>x-y);return {fps:times.length/seconds,p95FrameMs:times[Math.floor((times.length-1)*.95)],trackHz:(b.frames-a.frames)/seconds,latencyMs:b.latency,moveNet:b.moveNet??null}});
  assert(report.metrics.trackHz>0,'No tracking frames');
- if(name==='NME MoveNet')assert.equal(await page.getByRole('button',{name:'MoveNet Hybrid',exact:true}).count(),1,'MoveNet fell back');
+ if(name==='NME MoveNet'){assert.equal(await page.getByRole('button',{name:'MoveNet Hybrid',exact:true}).count(),1,'MoveNet fell back');assert(report.metrics.moveNet?.active,'MoveNet not active');assert(report.metrics.moveNet.frames>0,'No completed MoveNet inference');}
  assert.deepEqual(errors,[]);
  await page.click('#cam');assert.equal(await page.locator('#cam').textContent(),'Камера');
  report.status='PASS';
