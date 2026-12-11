@@ -10,7 +10,7 @@ const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
 const angle=(a,b)=>2*Math.acos(Math.min(1,Math.abs(dot(a,b))));
 try{
  const page=await browser.newPage({viewport:{width:900,height:700}});
- await page.goto('http://127.0.0.1:8080/entity-experimental.html?autotest=1'+(original?'&avatar=original':''));
+ await page.goto('http://127.0.0.1:8080/'+(process.env.AURA_ENGINE==='nme'?'neural-motion.html':'entity-experimental.html')+'?autotest=1'+(original?'&avatar=original':''));
  await page.waitForFunction(()=>window.__auraTest?.ready(),{},{timeout:90000});
  const rest=[[0,1.35,0],[-.42,.78,0],[.42,.78,0],[-.65,.15,0],[.65,.15,0],[-.72,-.45,0],[.72,-.45,0],[-.23,-.45,0],[.23,-.45,0],[-.25,-1.12,0],[.25,-1.12,0],[-.25,-1.78,0],[.25,-1.78,0]];
  const snap=()=>page.evaluate(()=>window.__auraTest.snapshot());
