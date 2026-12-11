@@ -20,7 +20,23 @@ try{
   out.variants.push({name,fps:round(m.fps),renderMs:round(m.renderMs,3),rigMs:round(m.rigMs,3),triangles:m.triangles,drawCalls:m.drawCalls});
  }
 }catch(e){out.failure=e.message}
+// Live-face cost: typical MediaPipe output (a few real channels + low noise on the rest) with and without the small-value floor.
+async function faceRun(query){
+ const pg=await browser.newPage({viewport:{width:900,height:700}});
+ try{
+  await pg.goto('http://127.0.0.1:8080/entity-experimental.html?fixedQuality=1&autotest=1'+query);
+  await pg.waitForFunction(()=>window.__auraTest?.ready(),{},{timeout:90000});
+  return await pg.evaluate(async()=>{const keys=Object.keys(window.__auraTest.snapshot().morphs[0]);const real=['jawOpen','eyeBlinkLeft','eyeBlinkRight','mouthSmileLeft','mouthSmileRight','browInnerUp','eyeLookDownLeft','eyeLookDownRight'];const feed=()=>{const w={};keys.forEach((k,n)=>{w[k]=real.includes(k)?.35+.2*Math.sin(performance.now()/400+n):.002+.012*Math.abs(Math.sin(performance.now()/130+n*1.7))});window.__auraTest.face(w)};feed();const iv=setInterval(feed,33);for(let i=0;i<60;i++)await new Promise(requestAnimationFrame);const times=[];let last=performance.now();for(let i=0;i<90;i++){await new Promise(requestAnimationFrame);const n=performance.now();times.push(n-last);last=n}clearInterval(iv);const nonzero=Object.values(window.__auraTest.snapshot().morphs[0]).filter(v=>v>0).length;return {fps:90000/times.reduce((a,b)=>a+b,0),nonzero}});
+ }finally{await pg.close()}
+}
+try{
+ const runs={floor:[],nofloor:[]};
+ for(let r=0;r<2;r++){runs.floor.push(await faceRun(''));runs.nofloor.push(await faceRun('&nomorphclamp=1'))}
+ const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+ out.liveFace={floorFps:round(avg(runs.floor.map(x=>x.fps))),noFloorFps:round(avg(runs.nofloor.map(x=>x.fps))),floorRuns:runs.floor.map(x=>round(x.fps)),noFloorRuns:runs.nofloor.map(x=>round(x.fps)),activeChannelsFloor:runs.floor[0].nonzero,activeChannelsNoFloor:runs.nofloor[0].nonzero};
+ out.liveFace.gainPct=round((out.liveFace.floorFps/out.liveFace.noFloorFps-1)*100,1);
+}catch(e){out.liveFaceError=e.message}
 await browser.close();
 fs.writeFileSync('test-results/diagnose.json',JSON.stringify(out,null,2));
-console.log('::notice title=AURA diagnose::'+JSON.stringify({v:out.variants.map(v=>[v.name,v.fps,v.triangles]),errors:out.errors.length,consoleErrors:out.consoleErrors.slice(0,3),failure:out.failure}));
+console.log('::notice title=AURA diagnose::'+JSON.stringify({v:out.variants.map(v=>[v.name,v.fps,v.triangles]),liveFace:out.liveFace,liveFaceError:out.liveFaceError,errors:out.errors.length,consoleErrors:out.consoleErrors.slice(0,3),failure:out.failure}));
 if(out.failure)console.log('::warning title=AURA diagnose failed::'+out.failure.split('\n')[0]);
