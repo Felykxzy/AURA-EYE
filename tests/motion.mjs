@@ -100,6 +100,15 @@ try{
  check('Scale stable over sweep',()=>assert(turnSweep.every(s=>Math.abs(s.scale-turnSweep[0].scale)<.02),'scale drifts with angle'));
  await page.evaluate(q=>window.__auraTest.pose(q),rest);await page.waitForTimeout(900);
  for(const side of [0,1]){const hp=await page.evaluate(s=>window.__auraTest.hingeProbe(s),side);check('Elbow hinge limits '+(side?'right':'left'),()=>{assert(hp,'no hinge calibrated');assert(hp.hingeLen>.9,'hinge not unit length');assert(hp.lateral<=1.06,'sideways elbow bend not capped: '+hp.lateral);assert(hp.flex>2.5&&hp.flex<=2.54,'flexion not capped to hinge range: '+hp.flex);});}
+ // Foot lock fallback: no foot landmarks, ankles visible and planted -> locks must still be acquired.
+ await page.evaluate(p=>{window.__auraTest.pose(p);window.__auraTest.contactTest(true);window.__auraTest.ankleTest(true);},rest);
+ for(let i=0;i<30;i++){await page.evaluate(()=>window.__auraTest.feet([null,null]));await page.waitForTimeout(80)}
+ const fallback=await page.evaluate(()=>window.__auraTest.contacts());
+ await page.evaluate(()=>{window.__auraTest.ankleTest(false);window.__auraTest.contactTest(false);});
+ check('Foot lock fallback by ankles',()=>assert(fallback.every(c=>c!==null),'no ankle-based lock: '+JSON.stringify(fallback)));
+ // Bundled model has every bone the rig needs (GLB compatibility).
+ const br=await page.evaluate(()=>window.__auraTest.boneReport());
+ check('Bundled model rig complete',()=>{assert.equal(br.missing.length,0,'missing: '+br.missing.join(', '));assert.equal(br.fingers,30);assert.equal(br.arms,8);});
 
 }finally{fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/motion.json',JSON.stringify(results,null,2));await browser.close();}
 console.log(results);assert(results.length>=6&&results.every(r=>r.pass),'Motion regression failed');

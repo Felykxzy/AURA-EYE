@@ -19,7 +19,7 @@ try{
    await pg.waitForFunction(()=>window.__auraTest?.ready(),{},{timeout:90000});
    await pg.click('#cam');await pg.waitForFunction(()=>document.querySelector('#cam')?.textContent==='Выключить',{},{timeout:120000});
    await pg.waitForTimeout(3000);
-   const m=await pg.evaluate(async()=>{const t0=window.__auraTest.tracking(),times=[];let last=performance.now();for(let i=0;i<90;i++){await new Promise(requestAnimationFrame);const n=performance.now();times.push(n-last);last=n}const t1=window.__auraTest.tracking(),sec=times.reduce((a,b)=>a+b,0)/1000;times.sort((a,b)=>a-b);return {fps:90/sec,p95FrameMs:times[85],trackHz:(t1.frames-t0.frames)/sec,trackMs:t1.frames>t0.frames?(t1.totalMs-t0.totalMs)/(t1.frames-t0.frames):null,intervalMs:t1.interval}});
+   const m=await pg.evaluate(async()=>{const t0=window.__auraTest.tracking(),times=[];let last=performance.now();for(let i=0;i<90;i++){await new Promise(requestAnimationFrame);const n=performance.now();times.push(n-last);last=n}const t1=window.__auraTest.tracking(),sec=times.reduce((a,b)=>a+b,0)/1000;times.sort((a,b)=>a-b);return {fps:90/sec,p95FrameMs:times[85],trackHz:(t1.frames-t0.frames)/sec,trackMs:t1.frames>t0.frames?(t1.totalMs-t0.totalMs)/(t1.frames-t0.frames):null,intervalMs:t1.interval,latencyMs:t1.latency}});
    assert.deepEqual(errs,[]);return m;
   }finally{await ctx2.close()}
  }
@@ -27,7 +27,7 @@ try{
  try{
   const runs={on:[],off:[]};
   for(let r=0;r<2;r++)for(const v of ['on','off'])runs[v].push(await trackRun(v));
-  const sum=l=>({fps:rd(avg(l.map(x=>x.fps))),fpsRuns:l.map(x=>rd(x.fps)),p95FrameMs:rd(avg(l.map(x=>x.p95FrameMs)),1),trackHz:rd(avg(l.map(x=>x.trackHz))),trackMs:rd(avg(l.map(x=>x.trackMs)),1),intervalMs:rd(avg(l.map(x=>x.intervalMs)),1)});
+  const sum=l=>({fps:rd(avg(l.map(x=>x.fps))),fpsRuns:l.map(x=>rd(x.fps)),p95FrameMs:rd(avg(l.map(x=>x.p95FrameMs)),1),trackHz:rd(avg(l.map(x=>x.trackHz))),trackMs:rd(avg(l.map(x=>x.trackMs)),1),intervalMs:rd(avg(l.map(x=>x.intervalMs)),1),latencyMs:rd(avg(l.map(x=>x.latencyMs)),1)});
   report.trackingThrottle={on:sum(runs.on),off:sum(runs.off)};
   report.trackingThrottle.fpsGainPct=rd((report.trackingThrottle.on.fps/report.trackingThrottle.off.fps-1)*100,1);
   assert(runs.on.concat(runs.off).every(x=>x.trackHz>0),'Tracking did not run');
