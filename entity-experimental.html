@@ -80,6 +80,7 @@ window.__auraTest={
  ready:()=>humanActive,
  profile:()=>({...profile,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,direct,gpu:{supported:gpu.supported,enabled:!!gpu.ext,samples:gpu.samples,totalMs:gpu.totalMs,maxMs:gpu.maxMs,disjoint:gpu.disjoint,dropped:gpu.dropped}}),
  mode:()=>direct?'direct':'copy',
+ resources:()=>({geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,programs:renderer.info.programs?renderer.info.programs.length:0}),
  readback:()=>{const gl=renderer.getContext();renderer.render(scene,camera);const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,buf=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,buf);let min=255,max=0;for(let i=0;i<buf.length;i+=4){const v=buf[i];if(v<min)min=v;if(v>max)max=v}return {w,h,range:max-min}},
  pose:(points)=>{target=points.map(p=>V(...p));pose=target.map(p=>p.clone());},
  hand:(side,points)=>{handRig[side].userData.world=points.map(p=>V(...p));handRig[side].userData.seen=performance.now();},

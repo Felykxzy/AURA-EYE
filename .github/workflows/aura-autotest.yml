@@ -8,7 +8,7 @@ permissions:
 jobs:
   autotest:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,6 +32,10 @@ jobs:
         if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         run: |
           node tests/motion.mjs
+      - name: Stability and recovery
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        run: |
+          node tests/stability.mjs
       - name: Virtual camera
         if: ${{ !cancelled() && steps.server.outcome == 'success' }}
         run: |
