@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вторая камера AURA‑EYE</title>
+<style>
+body{max-width:520px;margin:28px auto;padding:0 16px;background:#141419;color:#eee;font:16px system-ui}
+button,textarea{font:inherit;background:#272730;color:inherit;border:1px solid #777;border-radius:8px;padding:9px}
+button:disabled{opacity:.55}
+textarea{display:block;box-sizing:border-box;width:100%;margin:8px 0}
+video{display:block;width:100%;max-height:42vh;background:#080809;border-radius:12px;margin-top:12px}
+video[hidden]{display:none}
+</style>
+<h1>Вторая камера AURA‑EYE</h1>
+<p id="status" role="status">Открываю приглашение…</p>
+<section id="response" hidden>
+  <label for="answer">Вставьте этот код в окно «Вторая камера» на iPad.</label>
+  <textarea id="answer" rows="4" readonly></textarea>
+  <button id="copy">Скопировать код ответа</button>
+</section>
+<button id="camera" disabled>Включить камеру</button>
+<video id="view" autoplay muted playsinline hidden></video>
+<script type="module">
+import {decodePair,gatherPair,respondSecondary,secondaryArms} from './second-view.mjs';
+const status=document.querySelector('#status'),button=document.querySelector('#camera');
+const video=document.querySelector('#view'),response=document.querySelector('#response');
+const answer=document.querySelector('#answer'),copy=document.querySelector('#copy');
+let peer,sender,detector,stream,frame=0,enabled=false;
+function stop(){
+  enabled=false;
+  cancelAnimationFrame(frame);
+  stream?.getTracks().forEach(track=>track.stop());
+  stream=null;
+  video.srcObject=null;
+  video.hidden=true;
+  detector?.close();
+  detector=null;
+  button.textContent='Включить камеру';
+}
+window.addEventListener('pagehide',()=>{stop();peer?.close()});
+copy.onclick=async()=>{
+  try{await navigator.clipboard.writeText(answer.value);status.textContent='Код скопирован. Вставьте его на iPad.'}
+  catch{answer.focus();answer.select()}
+};
+button.onclick=async()=>{
+  if(enabled){stop();status.textContent='Камера выключена';return}
+  enabled=true;
+  button.disabled=true;
+  status.textContent='Запускаю трекер…';
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{
+      facingMode:{ideal:'environment'},width:{ideal:960},height:{ideal:540},frameRate:{ideal:30,max:30},
+    }});
+    if(!enabled){stop();return}
+    video.srcObject=stream;
+    video.hidden=false;
+    await video.play();
+    const {FilesetResolver,PoseLandmarker}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm');
+    const files=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');
+    const next=await PoseLandmarker.createFromOptions(files,{baseOptions:{
+      modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+    },runningMode:'VIDEO',numPoses:1});
+    if(!enabled){next.close();return}
+    detector=next;
+    button.disabled=false;
+    button.textContent='Выключить камеру';
+    status.textContent='Поставьте iPhone немного сбоку и сзади. В кадре должны быть плечи, таз и руки.';
+    let last=-Infinity,videoTime=-1,wasVisible=false;
+    const tick=()=>{
+      if(!enabled)return;
+      frame=requestAnimationFrame(tick);
+      const now=performance.now();
+      if(video.readyState<2||videoTime===video.currentTime||now-last<83)return;
+      last=now;
+      videoTime=video.currentTime;
+      try{
+        const r=detector.detectForVideo(video,now);
+        const arms=secondaryArms(r.landmarks?.[0],r.worldLandmarks?.[0]);
+        if(arms||wasVisible)sender.send(arms??[[null,null],[null,null]],now);
+        const visible=!!arms?.some(arm=>arm.some(Boolean));
+        if(visible!==wasVisible){
+          status.textContent=visible?'Передаю положение локтей и кистей':'Плечи и руки должны быть в кадре';
+          wasVisible=visible;
+        }
+      }catch(e){stop();status.textContent=e.message}
+    };
+    frame=requestAnimationFrame(tick);
+  }catch(e){stop();status.textContent=e.message}
+  finally{button.disabled=!sender||peer.connectionState!=='connected'}
+};
+try{
+  const offer=await decodePair(location.hash.slice(1),'offer');
+  peer=new RTCPeerConnection();
+  peer.ondatachannel=({channel})=>{
+    if(channel.label!=='aura-arms'){channel.close();return}
+    sender=respondSecondary(channel,()=>{
+      response.hidden=true;
+      button.disabled=false;
+      status.textContent='iPad подключён. Включите камеру.';
+    },()=>{
+      stop();
+      button.disabled=true;
+      status.textContent='Связь с iPad прервалась. Откройте новое приглашение.';
+    });
+  };
+  await peer.setRemoteDescription(offer);
+  await peer.setLocalDescription(await peer.createAnswer());
+  answer.value=await gatherPair(peer);
+  response.hidden=false;
+  status.textContent='Код ответа готов';
+}catch(e){status.textContent='Откройте приглашение с iPad. '+e.message}
+</script>
+</html>

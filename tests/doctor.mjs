@@ -13,3 +13,4 @@ const joints=new Set(g.skins.flatMap(s=>s.joints));const names=[...joints].map(i
 for(const side of ['left','right'])for(const part of ['arm','forearm','hand','upleg','leg','foot'])assert(names.some(n=>n.endsWith(side+part)),side+part+' missing');
 for(const side of ['left','right'])for(const finger of ['thumb','index','middle','ring','pinky'])for(let i=1;i<=3;i++)assert(names.some(n=>n.endsWith(side+'hand'+finger+i)||n.endsWith(side+finger+i)),side+finger+i+' missing');
 console.log(JSON.stringify({status:'PASS',joints:joints.size,meshes:g.meshes?.length,morphTargets:g.meshes?.flatMap(m=>m.primitives).reduce((n,p)=>n+(p.targets?.length||0),0)},null,2));
+await import('./second-view.mjs');
