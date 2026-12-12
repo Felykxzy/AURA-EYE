@@ -15,3 +15,4 @@ for(const side of ['left','right'])for(const finger of ['thumb','index','middle'
 console.log(JSON.stringify({status:'PASS',joints:joints.size,meshes:g.meshes?.length,morphTargets:g.meshes?.flatMap(m=>m.primitives).reduce((n,p)=>n+(p.targets?.length||0),0)},null,2));
 await import('./second-view.mjs');
 await import('./hand-crop.mjs');
+await import('./idle-render.mjs');

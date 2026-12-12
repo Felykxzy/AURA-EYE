@@ -41,6 +41,7 @@ try{
    times.sort((a,b)=>a-b);
    return {
      fps:times.length/seconds,
+     renderFps:after.renderFrames==null?null:delta(before.renderFrames,after.renderFrames)/seconds,
      p95FrameMs:times[Math.floor((times.length-1)*.95)],
      trackHz:delta(before.frames,after.frames)/seconds,
      latencyMs:after.latency,
