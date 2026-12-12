@@ -101,9 +101,9 @@ function parsePacket(data){
 }
 
 export function receiveSecondary(channel,announce){
-  let best=null,sample=null,pingTimer=null,connected=false;
+  let best=null,sample=null,pingTimer=null,connected=false,preview=true;
   const ping=()=>{
-    if(channel.readyState==='open')channel.send(JSON.stringify({kind:'ping',time:performance.now()}));
+    if(channel.readyState==='open')channel.send(JSON.stringify({kind:'ping',time:performance.now(),preview}));
   };
   channel.onopen=()=>{
     connected=true;
@@ -133,28 +133,41 @@ export function receiveSecondary(channel,announce){
     if(!m.arms.every(arm=>Array.isArray(arm)&&arm.length===2&&arm.every(v=>v===null||(point(v)&&Math.hypot(...v)<=3))))return;
     const age=remoteSampleAge(now,m.time,best.offset);
     if(age<-50||age>remoteMaxAgeMs||sample&&m.time<=sample.time)return;
-    sample={time:m.time,hostTime:m.time-best.offset,arms:m.arms};
+    sample={time:m.time,hostTime:m.time-best.offset,arms:m.arms,torso:m.torso??true};
   };
+  const snapshot=now=>connected&&sample&&now-sample.hostTime<=remoteMaxAgeMs?sample:null;
   return {
-    get(now){return connected&&sample&&now-sample.hostTime<=remoteMaxAgeMs?sample.arms:null},
+    snapshot,
+    get(now){return snapshot(now)?.arms??null},
+    setPreview(value){preview=value;ping()},
     close(){clear();channel.close()},
   };
 }
 
-export function respondSecondary(channel,onOpen,onClose){
+export function respondSecondary(channel,onOpen,onClose,onPreview=()=>{}){
+  let streaming=true;
   channel.onopen=onOpen;
   channel.onclose=onClose;
   channel.onmessage=({data})=>{
     const m=parsePacket(data);
     if(channel.readyState==='open'&&m?.kind==='ping'&&Number.isFinite(m.time)){
       channel.send(JSON.stringify({kind:'pong',echo:m.time,time:performance.now()}));
+      if(typeof m.preview==='boolean'&&m.preview!==streaming){
+        streaming=m.preview;
+        onPreview(streaming);
+      }
     }
   };
   return {
-    send(arms,time){
-      if(channel.readyState==='open'&&channel.bufferedAmount<2048)channel.send(JSON.stringify({kind:'arms',arms,time}));
+    send(arms,time,torso=true){
+      if(channel.readyState==='open'&&channel.bufferedAmount<2048)channel.send(JSON.stringify({kind:'arms',arms,time,torso}));
     },
   };
+}
+
+export function armViewLabel(arm,used){
+  const label=i=>arm?.[i]?(used?.[i]?'на модели':'видит'):'—';
+  return 'локоть '+label(0)+' · кисть '+label(1);
 }
 
 export function mountSecondaryControl(nav,cameraActive){
@@ -173,12 +186,37 @@ export function mountSecondaryControl(nav,cameraActive){
       <p><label>Код ответа с iPhone<br><textarea data-answer rows="3" autocapitalize="off" spellcheck="false"></textarea></label></p>
       <button data-connect>Подключить</button>
     </div>
+    <p data-options hidden><label><input type="checkbox" data-prefer> Приоритет iPhone для рук</label></p>
     <p><button data-stop hidden>Отключить iPhone</button></p>`;
-  document.body.append(panel);
+  const overlay=document.createElement('section');
+  overlay.hidden=true;
+  overlay.style.cssText='position:fixed;left:12px;top:max(36px,calc(env(safe-area-inset-top) + 30px));width:min(31vw,228px);z-index:6;background:#17171ddd;color:white;padding:7px;border-radius:10px;font:11px system-ui';
+  overlay.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
+    <strong>iPhone</strong><button data-video-toggle type="button" style="font-size:11px;padding:4px 7px">Скрыть видео</button></div>
+    <video data-video autoplay muted playsinline style="display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#09090b;margin:4px 0"></video>
+    <div data-tracking></div><div data-left></div><div data-right></div>`;
+  document.body.append(panel,overlay);
+  const video=overlay.querySelector('[data-video]'),toggle=overlay.querySelector('[data-video-toggle]');
+  const tracking=overlay.querySelector('[data-tracking]'),left=overlay.querySelector('[data-left]'),right=overlay.querySelector('[data-right]');
+  let videoVisible=true,debugTimer=null,lastUse=null;
   const el=name=>panel.querySelector('[data-'+name+']');
   const start=el('start'),pair=el('pair'),answer=el('answer'),connect=el('connect'),stop=el('stop');
   const status=message=>{el('status').textContent=message};
   let peer=null,receiver=null,invite='',applied=false;
+  const prefer=el('prefer');
+  const refreshOverlay=()=>{
+    const now=performance.now(),sample=receiver?.snapshot(now);
+    const used=lastUse&&now-lastUse.time<=remoteMaxAgeMs?lastUse.used:null;
+    tracking.textContent=!sample?'Нет свежих точек':!sample.torso?'Корпус не распознан':'Точки с iPhone';
+    left.textContent='Л: '+armViewLabel(sample?.arms[0],used?.[0]);
+    right.textContent='П: '+armViewLabel(sample?.arms[1],used?.[1]);
+  };
+  toggle.onclick=()=>{
+    videoVisible=!videoVisible;
+    video.style.display=videoVisible?'block':'none';
+    toggle.textContent=videoVisible?'Скрыть видео':'Показать видео';
+    receiver?.setPreview(videoVisible);
+  };
   let qrScript;
   const loadQr=()=>qrScript??=new Promise((resolve,reject)=>{
     const script=document.createElement('script');
@@ -194,7 +232,14 @@ export function mountSecondaryControl(nav,cameraActive){
     invite='';
     applied=false;
     answer.value='';
-    pair.hidden=stop.hidden=true;
+    pair.hidden=stop.hidden=overlay.hidden=el('options').hidden=true;
+    prefer.checked=false;
+    video.srcObject=null;
+    video.style.display='block';
+    videoVisible=true;
+    toggle.textContent='Скрыть видео';
+    clearInterval(debugTimer);
+    debugTimer=lastUse=null;
     start.disabled=false;
     connect.disabled=false;
     el('qr').textContent='';
@@ -212,6 +257,12 @@ export function mountSecondaryControl(nav,cameraActive){
     try{
       current=peer=new RTCPeerConnection();
       stop.hidden=false;
+      current.addTransceiver('video',{direction:'recvonly'});
+      current.ontrack=({track,streams})=>{
+        if(peer!==current||track.kind!=='video')return;
+        video.srcObject=streams[0]??new MediaStream([track]);
+        void video.play().catch(()=>{});
+      };
       current.onconnectionstatechange=()=>{
         if(peer===current&&(current.connectionState==='failed'||current.connectionState==='disconnected')){
           status('Связь прервалась. Проверьте Wi-Fi и создайте новое приглашение.');
@@ -220,7 +271,15 @@ export function mountSecondaryControl(nav,cameraActive){
       receiver=receiveSecondary(current.createDataChannel('aura-arms',{ordered:false,maxRetransmits:0}),message=>{
         if(peer!==current)return;
         status(message);
-        if(current.connectionState==='connected')pair.hidden=true;
+        const connected=message.startsWith('iPhone подключён');
+        overlay.hidden=el('options').hidden=!connected;
+        clearInterval(debugTimer);
+        debugTimer=null;
+        if(connected){
+          pair.hidden=true;
+          refreshOverlay();
+          debugTimer=setInterval(refreshOverlay,150);
+        }
       });
       await current.setLocalDescription(await current.createOffer());
       const code=await gatherPair(current);
@@ -261,5 +320,9 @@ export function mountSecondaryControl(nav,cameraActive){
       if(current===peer){connect.disabled=false;status('Проверьте код ответа. '+e.message)}
     }
   };
-  return {get:now=>receiver?.get(now)??null};
+  return {
+    get:now=>receiver?.get(now)??null,
+    prefer:()=>prefer.checked,
+    report(now,used){if(receiver)lastUse={time:now,used}},
+  };
 }

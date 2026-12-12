@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  decodePair,encodePair,projectSecondaryArm,receiveSecondary,respondSecondary,secondaryArms,torsoFrame,
+  armViewLabel,decodePair,encodePair,projectSecondaryArm,receiveSecondary,respondSecondary,secondaryArms,torsoFrame,
 } from '../second-view.mjs';
 
 const body={11:[-.2,.4,0],12:[.2,.4,0],13:[-.46,.48,-.17],14:[.4,.34,.13],15:[-.12,.68,-.35],
@@ -32,17 +32,25 @@ const channel=()=>({readyState:'open',bufferedAmount:0,close(){this.readyState='
 const left=channel(),right=channel();
 left.send=data=>right.onmessage({data});
 right.send=data=>left.onmessage({data});
-const phone=respondSecondary(right,()=>{},()=>{});
+const previewStates=[];
+const phone=respondSecondary(right,()=>{},()=>{},show=>previewStates.push(show));
 const host=receiveSecondary(left,()=>{});
 try{
   left.onopen();
   phone.send(reconstructed,performance.now()-100);
   assert.deepEqual(host.get(performance.now()),reconstructed);
+  assert.equal(armViewLabel(reconstructed[0],[false,true]),'локоть видит · кисть на модели');
+  assert.equal(armViewLabel(null,[false,false]),'локоть — · кисть —');
+  host.setPreview(false);
+  host.setPreview(true);
+  assert.deepEqual(previewStates,[false,true]);
   assert.equal(host.get(performance.now()+400),null);
   right.send(JSON.stringify({kind:'arms',arms:reconstructed,time:performance.now()-1000}));
   assert.deepEqual(host.get(performance.now()),reconstructed);
   right.send(JSON.stringify({kind:'arms',arms:[[[99,0,0],null],[null,null]],time:performance.now()}));
   assert.deepEqual(host.get(performance.now()),reconstructed);
+  phone.send([[null,null],[null,null]],performance.now(),false);
+  assert.equal(host.snapshot(performance.now()).torso,false);
 }finally{host.close()}
 assert.equal(host.get(performance.now()),null);
 console.log('PASS second camera coordinate projection, pairing, out-of-order and stale samples');

@@ -132,6 +132,8 @@ function resetArmTargets(){
 }
 function updateArmTargets(screen,readPoint,now){
   const remote=secondaryCamera.get(now);
+  const used=[[false,false],[false,false]];
+  const preferRemote=secondaryCamera.prefer();
   const frame=remote&&torsoFrame(target[1].toArray(),target[2].toArray(),
     target[7].clone().lerp(target[8],.5).toArray());
   const confidence=i=>screen[i]?(screen[i].visibility??1):0;
@@ -150,10 +152,11 @@ function updateArmTargets(screen,readPoint,now){
       const q=screen[landmark];
       const primary=q&&confidence(landmark)>=.55&&q.x>=0&&q.x<=1&&q.y>=0&&q.y<=1
         ?readPoint(landmark):null;
-      const secondary=primary?null:projectSecondaryArm(frame,shoulder.toArray(),remote?.[side][joint]);
-      const measured=primary||(secondary&&V(...secondary));
+      const secondary=primary&&!preferRemote?null:projectSecondaryArm(frame,shoulder.toArray(),remote?.[side][joint]);
+      const measured=secondary?V(...secondary):primary;
       if(measured){
-        const source=primary?'primary':'secondary';
+        const source=secondary?'secondary':'primary';
+        used[side][joint]=!!secondary;
         // Keep an anatomical offset so hidden joints can follow torso rotation.
         const offset=measured.clone().sub(shoulder).applyAxisAngle(upAxis,-trackedShoulderYaw);
         if(state&&(state.source!==source||state.occluded&&now-state.time>220)){
@@ -173,6 +176,7 @@ function updateArmTargets(screen,readPoint,now){
       target[index].copy(offset.applyAxisAngle(upAxis,trackedShoulderYaw).add(shoulder));
     }
   }
+  secondaryCamera.report(now,used);
 }
 
 function acceptVisiblePose(points,now){

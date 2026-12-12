@@ -25,18 +25,34 @@ import {decodePair,gatherPair,respondSecondary,secondaryArms} from './second-vie
 const status=document.querySelector('#status'),button=document.querySelector('#camera');
 const video=document.querySelector('#view'),response=document.querySelector('#response');
 const answer=document.querySelector('#answer'),copy=document.querySelector('#copy');
-let peer,sender,detector,stream,frame=0,enabled=false,offer,session=0;
+let peer,sender,detector,stream,frame=0,enabled=false,offer,session=0,previewSender=null,previewEnabled=true;
 function stop(){
   enabled=false;
   session++;
   cancelAnimationFrame(frame);
   stream?.getTracks().forEach(track=>track.stop());
   stream=null;
+  void syncPreview();
   video.srcObject=null;
   video.hidden=true;
   detector?.close();
   detector=null;
   button.textContent='Включить камеру';
+}
+async function syncPreview(){
+  const out=previewSender;
+  if(!out)return;
+  const track=previewEnabled?stream?.getVideoTracks()[0]??null:null;
+  try{
+    if(out.track!==track)await out.replaceTrack(track);
+    if(!track)return;
+    const params=out.getParameters();
+    if(!params.encodings?.length)return;
+    Object.assign(params.encodings[0],{maxBitrate:220000,maxFramerate:12,scaleResolutionDownBy:2});
+    await out.setParameters(params);
+  }catch{
+    // Sender parameters depend on the browser and codec. Pose messages are independent of video.
+  }
 }
 window.addEventListener('pagehide',()=>{stop();peer?.close()});
 copy.onclick=async()=>{
@@ -53,6 +69,7 @@ async function startCamera(){
   video.srcObject=stream;
   video.hidden=false;
   await video.play();
+  await syncPreview();
   return session===id;
 }
 async function startTracking(){
@@ -84,7 +101,7 @@ async function startTracking(){
       try{
         const r=detector.detectForVideo(video,now);
         const arms=secondaryArms(r.landmarks?.[0],r.worldLandmarks?.[0]);
-        if(arms||wasVisible)sender.send(arms??[[null,null],[null,null]],now);
+        sender.send(arms??[[null,null],[null,null]],now,!!arms);
         const visible=!!arms?.some(arm=>arm.some(Boolean));
         if(visible!==wasVisible){
           status.textContent=visible?'Передаю положение локтей и кистей':'Плечи и руки должны быть в кадре';
@@ -111,17 +128,23 @@ async function preparePair(){
         stop();
         button.disabled=true;
         status.textContent='Связь с iPad прервалась. Откройте новое приглашение.';
-      });
+      },visible=>{previewEnabled=visible;void syncPreview()});
     };
     await peer.setRemoteDescription(offer);
+    const videoSlot=peer.getTransceivers().find(t=>t.receiver.track.kind==='video');
+    if(videoSlot){
+      previewSender=peer.addTrack(stream.getVideoTracks()[0],stream);
+      previewEnabled=true;
+    }
     await peer.setLocalDescription(await peer.createAnswer());
+    void syncPreview();
     answer.value=await gatherPair(peer);
     response.hidden=false;
     status.textContent='Код ответа готов';
   }catch(e){
     stop();
     peer?.close();
-    peer=sender=null;
+    peer=sender=previewSender=null;
     button.textContent='Разрешить камеру и подготовить код';
     button.disabled=false;
     status.textContent=e.message;
