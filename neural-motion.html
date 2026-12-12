@@ -1,7 +1,7 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>AURA Neural Motion Engine</title><style>body{margin:0;background:#030305;color:#eee;font:14px system-ui}canvas{display:block;width:100vw;height:100dvh}nav{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:#17171ddd;padding:12px;border-radius:14px}button,a{color:white;background:#303039;border:0;border-radius:8px;padding:10px;text-decoration:none}#status{max-width:150px;font-size:11px}html,body{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none}canvas{touch-action:none}aside,nav{max-height:85dvh;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}input,select,button{touch-action:manipulation}</style><style>#cameraPreview{position:fixed;top:max(12px,env(safe-area-inset-top));right:12px;width:min(32vw,220px);z-index:5;background:#17171d;border:1px solid #ffffff40;border-radius:12px;overflow:hidden;pointer-events:none}#cameraPreview[hidden]{display:none}#cameraPreview video{display:block;width:100%;height:auto;transform:scaleX(-1)}#cameraPreview canvas{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1)}#cameraPreview span{position:absolute;top:4px;left:6px;background:#000a;padding:3px 6px;border-radius:5px;font-size:10px}</style><div id="cameraPreview" hidden><video id="previewVideo" autoplay muted playsinline></video><canvas id="previewPoints"></canvas><span>LIVE · Tracking</span></div><canvas id="out"></canvas><nav><a href="./">AURA EYE</a><button id="model">Загрузить GLB</button><input id="avatarFile" type="file" accept=".glb" hidden><button id="cam">Камера</button><button id="seat">Калибровка стоя</button><span id="status">AURA Neural Motion Engine</span></nav><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script><script type="module">
 import * as THREE from 'three';
 import {createIdleRenderGate} from './idle-render.mjs';
-import {captureHandFrame,chooseHandCrop,handFullScanEveryMs,restoreHandPoints} from './hand-crop.mjs';
+import {captureHandFrame,chooseHandCrop,chooseWristRescue,handFullScanEveryMs,missingWrist,restoreHandPoints} from './hand-crop.mjs';
 import {mountSecondaryControl,projectSecondaryArm,torsoFrame} from './second-view.mjs';
 import {GLTFLoader} from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js';
 const out=document.querySelector('#out'),status=document.querySelector('#status'),button=document.querySelector('#cam'),params=new URLSearchParams(location.search);
@@ -118,17 +118,22 @@ window.__auraTest={
 };
 }
 requestAnimationFrame(animate);
-let lastVisiblePose=-Infinity;
+let lastVisiblePose=-Infinity,lastFirmTorso=null;
 const torsoLandmarks=[11,12,23,24];
-function visibleTorso(points){
+function visibleTorso(points,minConfidence=.55){
   const visible=i=>{
     const p=points?.[i];
-    return !!p&&(p.visibility??1)>=.55&&Number.isFinite(p.z)
+    return !!p&&(p.visibility??1)>=minConfidence&&Number.isFinite(p.z)
       &&p.x>=.025&&p.x<=.975&&p.y>=0&&p.y<=1;
   };
   const anchors=torsoLandmarks.filter(visible);
   return anchors.length>=2&&anchors.some(i=>i===11||i===12)
     &&anchors.some(i=>points[i].x>=.065&&points[i].x<=.935);
+}
+function screenShoulderCenter(points){
+  if(!points?.[11]||!points?.[12])return null;
+  const a=points[11],b=points[12];
+  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2};
 }
 const armTargets=[[null,null],[null,null]];
 const primaryArmVisible=[[false,false],[false,false]];
@@ -215,7 +220,14 @@ function updateArmTargets(screen,readPoint,now){
 }
 
 function acceptVisiblePose(points,now){
-  if(!visibleTorso(points))return false;
+  if(visibleTorso(points)){
+    lastFirmTorso={...screenShoulderCenter(points),time:now};
+  }else{
+    // Bridge a short confidence drop, for example when the person is distant or backlit.
+    const center=screenShoulderCenter(points);
+    if(!lastFirmTorso||now-lastFirmTorso.time>650||!center||!visibleTorso(points,.42)
+      ||!(Math.hypot(center.x-lastFirmTorso.x,center.y-lastFirmTorso.y)<.09))return false;
+  }
   lastVisiblePose=now;
   return true;
 }
@@ -223,6 +235,7 @@ function releaseLostPose(now){
   const holdMs=Math.max(500,Math.min(900,track.ema*1.5));
   if(now-lastVisiblePose<=holdMs||lastVisiblePose===-Infinity)return;
   lastVisiblePose=-Infinity;
+  lastFirmTorso=null;
   poseHistory=null;
   armPoles.fill(null);
   resetArmTargets();
@@ -250,8 +263,8 @@ function releaseLostPose(now){
   status.textContent='Поза потеряна · покажи себя камере';
 }
 
-function stop(){const oldMove=moveNet;if(oldMove&&(!moveBusy||oldMove.worker))oldMove.dispose();moveNet=null;moveBusy=false;moveResult=null;moveSent=-Infinity;moveVideoTime=-1;lastFrame=-1;lastSend=0;lastVisiblePose=-Infinity;poseHistory=null;armPoles.fill(null);resetArmTargets();kneePoles.fill(null);floorReference=null;footLocks=[null,null];footPrevious=[null,null];footStable=[0,0];targetBodyX=0;targetDepth=1;targetBodyY=0;previewHands=[];lastTrackedWrists=null;document.querySelector('#cameraPreview').hidden=true;if(video){video.pause();video.srcObject=null;}mouthTarget=smileTarget=0;standBase=lastBase=null;seatTarget=0;session++;disablePoseWorker();poseDetector?.close();faceDetector?.close();handDetector?.close();handDetector=null;roiDetector?.close();roiDetector=null;roiCanvas=null;roiTick=0;handRig.forEach(r=>{r.userData.targets=null;r.userData.world=null;r.userData.lastWrist=null;r.userData.filter=null});faceWeights={};footDirections=[null,null];target=rest.map(p=>p.clone());targetTurn=targetTilt=0;poseDetector=faceDetector=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;pending=false;button.textContent='Камера';status.textContent='AURA Neural Motion Engine'}
-button.onclick=async()=>{if(stream||worker){stop();return}const id=++session;button.disabled=true;try{status.textContent='Загрузка…';const m=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm');const files=await m.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');poseFactory=q=>m.PoseLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:`https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${q}/float16/1/pose_landmarker_${q}.task`},runningMode:'VIDEO',numPoses:1});activePoseQuality=poseQuality;slowPoseFrames=0;try{poseDetector=await poseFactory(activePoseQuality)}catch(e){if(activePoseQuality!=='heavy')throw e;activePoseQuality='full';poseDetector=await poseFactory('full')}faceDetector=await m.FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true});try{handDetector=await m.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.45,minHandPresenceConfidence:.45,minTrackingConfidence:.5})}catch(e){console.warn('Hand tracking unavailable',e)}if(ultra&&handDetector){try{roiDetector=await m.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'IMAGE',numHands:1,minHandDetectionConfidence:.4,minHandPresenceConfidence:.4})}catch(e){console.warn('ROI unavailable',e)}}if(id!==session)return;const hiRes=params.get('res')!=='360';stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:ultra?1920:hiRes?1280:480},height:{ideal:ultra?1080:hiRes?720:360},frameRate:{ideal:30,max:30}},audio:false});if(id!==session){stop();return}video=document.querySelector('#previewVideo');video.playsInline=true;video.muted=true;video.srcObject=stream;await video.play();if(params.get('engine')==='movenet'){try{const model=await loadMoveNet();if(id!==session){model.dispose();return}moveNet=model;engineButton.textContent='MoveNet Hybrid'}catch(e){moveStats.initError=String(e?.message||e);console.warn('MoveNet unavailable',e);engineButton.textContent='MediaPipe fallback'}}startPoseWorker();document.querySelector('#cameraPreview').hidden=false;handleResult=e=>{pending=false;if(e.data.type==='error'){stop();status.textContent=e.data.message;return}const {face:f}=e.data;const now=performance.now();releaseLostPose(now);const [p,world]=acceptVisiblePose(e.data.pose,now)?smoothPoseFrame(e.data.pose,e.data.world):[];const pc=document.querySelector('#previewPoints');if(video?.videoWidth){if(pc.width!==video.videoWidth||pc.height!==video.videoHeight){pc.width=video.videoWidth;pc.height=video.videoHeight;}const ctx=pc.getContext('2d');ctx.clearRect(0,0,pc.width,pc.height);if(p){ctx.strokeStyle='#52ff9b';ctx.fillStyle='#52ff9b';ctx.lineWidth=2;for(const [a,b] of [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]]){if(!p[a]||!p[b]||(p[a].visibility??1)<.5||(p[b].visibility??1)<.5)continue;ctx.beginPath();ctx.moveTo(p[a].x*pc.width,p[a].y*pc.height);ctx.lineTo(p[b].x*pc.width,p[b].y*pc.height);ctx.stroke();}for(const q of p){if((q.visibility??1)<.5)continue;ctx.beginPath();ctx.arc(q.x*pc.width,q.y*pc.height,2.5,0,Math.PI*2);ctx.fill();}}ctx.strokeStyle='#ffd166';ctx.fillStyle='#ffd166';for(const hand of previewHands){for(const chain of [[0,1,2,3,4],[0,5,6,7,8],[0,9,10,11,12],[0,13,14,15,16],[0,17,18,19,20],[5,9,13,17]]){ctx.beginPath();chain.forEach((n,i)=>{const q=hand[n];if(q){if(i===0)ctx.moveTo(q.x*pc.width,q.y*pc.height);else ctx.lineTo(q.x*pc.width,q.y*pc.height);}});ctx.stroke();}for(const q of hand){ctx.beginPath();ctx.arc(q.x*pc.width,q.y*pc.height,2,0,Math.PI*2);ctx.fill();}}}if(p){lastTrackedWrists=[15,16].map(n=>(p[n]?.visibility??0)>.45?{...p[n],time:now,capturedAt:e.data.ms??now}:null);const ids=[0,11,12,13,14,15,16,23,24,25,26,27,28];const center=(p[11].x+p[12].x)*.5,base=(p[11].y+p[12].y)*.5,span=Math.max(.08,Math.hypot(p[11].x-p[12].x,p[11].y-p[12].y,(p[11].z-p[12].z)*.8));targetBodyX=THREE.MathUtils.clamp((.5-center)*3,-1.1,1.1);targetDepth=1;lastBase=base;if(standBase===null)standBase=base;const heightSeat=THREE.MathUtils.clamp((base-standBase-.035)/.20,0,1);const q=world||p;const bends=[[23,25,27],[24,26,28]].filter(ids=>ids.every(n=>(p[n].visibility??0)>.65)).map(([a,b,c])=>V(q[a].x-q[b].x,q[a].y-q[b].y,q[a].z-q[b].z).angleTo(V(q[c].x-q[b].x,q[c].y-q[b].y,q[c].z-q[b].z)));seatTarget=bends.length===2?0:heightSeat;targetBodyY=THREE.MathUtils.clamp((standBase-base)*2.6,-1.1,.45);const wc=world&&V((world[11].x+world[12].x)/2,(world[11].y+world[12].y)/2,(world[11].z+world[12].z)/2);const ws=world?Math.max(.22,Math.min(.65,Math.hypot(world[11].x-world[12].x,world[11].y-world[12].y,world[11].z-world[12].z))):1;const readPoint=n=>{
+function stop(){const oldMove=moveNet;if(oldMove&&(!moveBusy||oldMove.worker))oldMove.dispose();moveNet=null;moveBusy=false;moveResult=null;moveSent=-Infinity;moveVideoTime=-1;lastFrame=-1;lastSend=0;lastVisiblePose=-Infinity;lastFirmTorso=null;poseHistory=null;armPoles.fill(null);resetArmTargets();kneePoles.fill(null);floorReference=null;footLocks=[null,null];footPrevious=[null,null];footStable=[0,0];targetBodyX=0;targetDepth=1;targetBodyY=0;previewHands=[];lastTrackedWrists=null;document.querySelector('#cameraPreview').hidden=true;if(video){video.pause();video.srcObject=null;}mouthTarget=smileTarget=0;standBase=lastBase=null;seatTarget=0;session++;disablePoseWorker();poseDetector?.close();faceDetector?.close();handDetector?.close();handDetector=null;roiDetector?.close();roiDetector=null;roiCanvas=null;roiTick=0;handRig.forEach(r=>{r.userData.targets=null;r.userData.world=null;r.userData.lastWrist=null;r.userData.filter=null});faceWeights={};footDirections=[null,null];target=rest.map(p=>p.clone());targetTurn=targetTilt=0;poseDetector=faceDetector=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;pending=false;button.textContent='Камера';status.textContent='AURA Neural Motion Engine'}
+button.onclick=async()=>{if(stream||worker){stop();return}const id=++session;button.disabled=true;try{status.textContent='Загрузка…';const m=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm');const files=await m.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');poseFactory=q=>m.PoseLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:`https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${q}/float16/1/pose_landmarker_${q}.task`},runningMode:'VIDEO',numPoses:1});activePoseQuality=poseQuality;slowPoseFrames=0;try{poseDetector=await poseFactory(activePoseQuality)}catch(e){if(activePoseQuality!=='heavy')throw e;activePoseQuality='full';poseDetector=await poseFactory('full')}faceDetector=await m.FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true});try{handDetector=await m.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.45,minHandPresenceConfidence:.45,minTrackingConfidence:.5})}catch(e){console.warn('Hand tracking unavailable',e)}if(ultra&&handDetector){try{roiDetector=await m.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'IMAGE',numHands:1,minHandDetectionConfidence:.4,minHandPresenceConfidence:.4})}catch(e){console.warn('ROI unavailable',e)}}if(id!==session)return;const hiRes=params.get('res')!=='360';stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:ultra?1920:hiRes?1280:480},height:{ideal:ultra?1080:hiRes?720:360},frameRate:{ideal:30,max:30}},audio:false});if(id!==session){stop();return}video=document.querySelector('#previewVideo');video.playsInline=true;video.muted=true;video.srcObject=stream;await video.play();if(params.get('engine')==='movenet'){try{const model=await loadMoveNet();if(id!==session){model.dispose();return}moveNet=model;engineButton.textContent='MoveNet Hybrid'}catch(e){moveStats.initError=String(e?.message||e);console.warn('MoveNet unavailable',e);engineButton.textContent='MediaPipe fallback'}}startPoseWorker();document.querySelector('#cameraPreview').hidden=false;handleResult=e=>{pending=false;if(e.data.type==='error'){stop();status.textContent=e.data.message;return}const {face:f}=e.data;const now=performance.now();releaseLostPose(now);const [p,world]=acceptVisiblePose(e.data.pose,now)?smoothPoseFrame(e.data.pose,e.data.world):[];const pc=document.querySelector('#previewPoints');if(video?.videoWidth){if(pc.width!==video.videoWidth||pc.height!==video.videoHeight){pc.width=video.videoWidth;pc.height=video.videoHeight;}const ctx=pc.getContext('2d');ctx.clearRect(0,0,pc.width,pc.height);if(p){ctx.strokeStyle='#52ff9b';ctx.fillStyle='#52ff9b';ctx.lineWidth=2;for(const [a,b] of [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]]){if(!p[a]||!p[b]||(p[a].visibility??1)<.5||(p[b].visibility??1)<.5)continue;ctx.beginPath();ctx.moveTo(p[a].x*pc.width,p[a].y*pc.height);ctx.lineTo(p[b].x*pc.width,p[b].y*pc.height);ctx.stroke();}for(const q of p){if((q.visibility??1)<.5)continue;ctx.beginPath();ctx.arc(q.x*pc.width,q.y*pc.height,2.5,0,Math.PI*2);ctx.fill();}}ctx.strokeStyle='#ffd166';ctx.fillStyle='#ffd166';for(const hand of previewHands){for(const chain of [[0,1,2,3,4],[0,5,6,7,8],[0,9,10,11,12],[0,13,14,15,16],[0,17,18,19,20],[5,9,13,17]]){ctx.beginPath();chain.forEach((n,i)=>{const q=hand[n];if(q){if(i===0)ctx.moveTo(q.x*pc.width,q.y*pc.height);else ctx.lineTo(q.x*pc.width,q.y*pc.height);}});ctx.stroke();}for(const q of hand){ctx.beginPath();ctx.arc(q.x*pc.width,q.y*pc.height,2,0,Math.PI*2);ctx.fill();}}}if(p){lastTrackedWrists=[15,16].map((n,i)=>(p[n]?.visibility??0)>.45?{...p[n],elbow:(p[13+i]?.visibility??0)>.5?p[13+i]:null,time:now,capturedAt:e.data.ms??now}:null);const ids=[0,11,12,13,14,15,16,23,24,25,26,27,28];const center=(p[11].x+p[12].x)*.5,base=(p[11].y+p[12].y)*.5,span=Math.max(.08,Math.hypot(p[11].x-p[12].x,p[11].y-p[12].y,(p[11].z-p[12].z)*.8));targetBodyX=THREE.MathUtils.clamp((.5-center)*3,-1.1,1.1);targetDepth=1;lastBase=base;if(standBase===null)standBase=base;const heightSeat=THREE.MathUtils.clamp((base-standBase-.035)/.20,0,1);const q=world||p;const bends=[[23,25,27],[24,26,28]].filter(ids=>ids.every(n=>(p[n].visibility??0)>.65)).map(([a,b,c])=>V(q[a].x-q[b].x,q[a].y-q[b].y,q[a].z-q[b].z).angleTo(V(q[c].x-q[b].x,q[c].y-q[b].y,q[c].z-q[b].z)));seatTarget=bends.length===2?0:heightSeat;targetBodyY=THREE.MathUtils.clamp((standBase-base)*2.6,-1.1,.45);const wc=world&&V((world[11].x+world[12].x)/2,(world[11].y+world[12].y)/2,(world[11].z+world[12].z)/2);const ws=world?Math.max(.22,Math.min(.65,Math.hypot(world[11].x-world[12].x,world[11].y-world[12].y,world[11].z-world[12].z))):1;const readPoint=n=>{
   const q=world?.[n]||p[n];
   if(!q||![q.x,q.y,q.z].every(Number.isFinite))return null;
   return world?.[n]&&wc
@@ -267,10 +280,10 @@ updateArmTargets(p,readPoint,now);
 footDirections=[0,1].map(i=>{const q=world||p,a=q[29+i],b=q[31+i];return a&&b&&(p[29+i].visibility??0)>.55&&(p[31+i].visibility??0)>.55?V(a.x-b.x,a.y-b.y,a.z-b.z):null;});footSeen=performance.now();ankleVisible=[27,28].map(n=>(p[n]?.visibility??0)>.55);if((p[0].visibility??1)>.45)target[0].y+=.14;for(let i=0;i<2;i++){const sign=i?1:-1;const h=target[7+i];if((p[23+i].visibility??0)<.55)h.copy(target[1+i]).add(V(-sign*.19,-1.23,0));const knee=h.clone().add(V(sign*.025,-.66*(1-seatTarget)-.09*seatTarget,.60*seatTarget));const ankle=knee.clone().add(V(0,-.66,-.06));const blend=0;const missing=ultra?.18:1;target[9+i].lerp(knee,(p[25+i].visibility??0)>.55?blend:missing);target[11+i].lerp(ankle,(p[27+i].visibility??0)>.55?blend:missing);}const msg=(ultra?'Hybrid '+activePoseQuality+' · ':'')+(seatTarget>.6?'Сидя · верх тела':'Трекинг тела')+' · стопы '+footLocks.map(v=>v?'●':'○').join(' ')+' · IK '+motionMetrics.footError.toFixed(3)+' · pose '+Math.round(motionMetrics.poseAge)+'ms';if(status.textContent!==msg)status.textContent=msg}if(p&&f&&f.length>=478){lastFace=now;const mw=Math.max(.015,Math.hypot(f[61].x-f[291].x,f[61].y-f[291].y));mouthTarget=THREE.MathUtils.clamp(Math.hypot(f[13].x-f[14].x,f[13].y-f[14].y)/mw*2.5,0,1);smileTarget=THREE.MathUtils.clamp(((f[13].y+f[14].y)*.5-(f[61].y+f[291].y)*.5)/mw*4,0,1);const ear=(a,b,c,d)=>Math.hypot(f[a].x-f[b].x,f[a].y-f[b].y)/Math.max(.001,Math.hypot(f[c].x-f[d].x,f[c].y-f[d].y));blinkTarget=THREE.MathUtils.clamp((.23-(ear(159,145,33,133)+ear(386,374,362,263))*.5)/.13,0,1);const ratio=(i,a,b)=>(f[i].x-f[a].x)/(f[b].x-f[a].x||.001);lookTarget.x=THREE.MathUtils.clamp((.5-(ratio(468,33,133)+ratio(473,362,263))*.5)*8,-1,1);lookTarget.y=THREE.MathUtils.clamp(((f[468].y-(f[33].y+f[133].y)/2)+(f[473].y-(f[362].y+f[263].y)/2))*30,-1,1);targetTurn=THREE.MathUtils.clamp((f[1].x-(f[33].x+f[263].x)/2)*12,-.6,.6);targetTilt=THREE.MathUtils.clamp(Math.atan2(f[263].y-f[33].y,f[263].x-f[33].x),-.65,.65)}};button.textContent='Выключить';status.textContent='Покажи себя камере';}catch(e){stop();status.textContent=e.message}finally{button.disabled=false}};
 async function downgradePose(){if(poseSwitching||!poseFactory||activePoseQuality!=='heavy')return;poseSwitching=true;const id=session;try{const next=await poseFactory('full');if(id!==session||!stream){next.close();return}const old=poseDetector;poseDetector=next;activePoseQuality='full';old?.close();}catch(e){console.warn('Pose fallback failed',e);slowPoseFrames=0}finally{poseSwitching=false}}let poseWorkerReady=false,poseWorkerBusy=false,poseWorkerTimer=null;let handWorker=null,handReady=false,handBusy=false,handTimer=null;
 let handSent=-Infinity,handVideoTime=-1;
-let handCrop=null,handCropInFlight=null,lastFullHandScan=-Infinity,handCanCrop=false;
+let handCrop=null,handCropInFlight=null,lastFullHandScan=-Infinity,handCanCrop=false,handRescueSide=null;
 const handMaxAgeMs=350;
 const poseWorkerStats={error:null,frames:0};
-const handStats={frames:0,accepted:0,latency:0,inferenceMs:0,errors:0,stale:0,lastError:null,croppedFrames:0,fullFrames:0};
+const handStats={frames:0,accepted:0,latency:0,inferenceMs:0,errors:0,stale:0,lastError:null,croppedFrames:0,fullFrames:0,rescueFrames:0,lightBoostFrames:0};
 
 function stopHandWorker(){
   clearTimeout(handTimer);
@@ -282,6 +295,7 @@ function stopHandWorker(){
   handCrop=handCropInFlight=null;
   lastFullHandScan=-Infinity;
   handCanCrop=false;
+  handRescueSide=null;
 }
 
 function failHandWorker(w,message){
@@ -294,10 +308,7 @@ function failHandWorker(w,message){
 function startHandWorker(){
   if(params.has('combined')||handWorker||!poseWorkerReady)return;
   try{
-    const code=`let FilesetResolver,HandLandmarker;let hand;self.onmessage=async({data:d})=>{try{if(d.type==='init'){({FilesetResolver,HandLandmarker}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm'));const files=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');hand=await HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.45,minHandPresenceConfidence:.45,minTrackingConfidence:.5});postMessage({type:'ready'})}else{try{const start=performance.now();const hands=hand.detectForVideo(d.bitmap,d.ms);postMessage({type:'hands',hands,ms:d.ms,inferenceMs:performance.now()-start})}finally{d.bitmap.close()}}}catch(e){postMessage({type:'error',message:String(e)})}}`;
-    const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
-    try{handWorker=new Worker(url)}finally{URL.revokeObjectURL(url)}
-    const w=handWorker;
+    const w=handWorker=new Worker(new URL('./nme-hand-worker.js',import.meta.url));
     w.onerror=e=>failHandWorker(w,e.message||'Worker script error');
     w.onmessage=({data:d})=>{
       if(handWorker!==w)return;
@@ -313,9 +324,13 @@ function startHandWorker(){
       handCropInFlight=null;
       if(crop)handStats.croppedFrames++;
       else handStats.fullFrames++;
-      handCanCrop=age<=handMaxAgeMs&&d.hands?.landmarks?.length===2;
+      if(crop?.rescue)handStats.rescueFrames++;
+      if(d.lightBoost)handStats.lightBoostFrames++;
+      const result=restoreHandPoints(d.hands,crop);
+      handCanCrop=age<=handMaxAgeMs&&!crop?.rescue&&result?.landmarks?.length===2;
+      handRescueSide=crop?.rescue||handCanCrop?null:missingWrist(lastTrackedWrists,result?.landmarks,performance.now());
       if(age>handMaxAgeMs){handStats.stale++;return}
-      applyHands(restoreHandPoints(d.hands,crop),d.ms);
+      applyHands(result,d.ms);
       handStats.accepted++;
     };
     handTimer=setTimeout(()=>failHandWorker(w,'Initialization timeout'),90000);
@@ -338,13 +353,19 @@ function handLoop(){
   handSent=capturedAt;
   handVideoTime=video.currentTime;
   handTimer=setTimeout(()=>failHandWorker(w,'Inference timeout'),5000);
-  const crop=handCanCrop&&capturedAt-lastFullHandScan<handFullScanEveryMs
-    ?chooseHandCrop(lastTrackedWrists,video.videoWidth,video.videoHeight,capturedAt,handCrop):null;
+  let crop=null;
+  if(capturedAt-lastFullHandScan<handFullScanEveryMs){
+    if(handRescueSide!==null){
+      crop=chooseWristRescue(lastTrackedWrists?.[handRescueSide],video.videoWidth,video.videoHeight,capturedAt);
+    }else if(handCanCrop){
+      crop=chooseHandCrop(lastTrackedWrists,video.videoWidth,video.videoHeight,capturedAt,handCrop?.rescue?null:handCrop);
+    }
+  }
   captureHandFrame(video,crop).then(({bitmap,crop:actualCrop})=>{
     if(handWorker!==w){bitmap.close();return}
     handCrop=handCropInFlight=actualCrop;
     if(!actualCrop)lastFullHandScan=capturedAt;
-    try{w.postMessage({type:'frame',bitmap,ms:capturedAt},[bitmap])}
+    try{w.postMessage({type:'frame',bitmap,ms:capturedAt,enhance:!!actualCrop?.rescue},[bitmap])}
     catch(e){bitmap.close();failHandWorker(w,String(e))}
   }).catch(e=>failHandWorker(w,String(e)));
 }

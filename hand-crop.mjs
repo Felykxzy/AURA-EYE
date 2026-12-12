@@ -45,3 +45,62 @@ export async function captureHandFrame(video,crop,capture=createImageBitmap){
   }
   return {bitmap:await capture(video),crop:null};
 }
+
+const usableAnchor=(p,now)=>p&&p.visibility>=.48&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1
+  &&now-p.capturedAt>=0&&now-p.capturedAt<=420;
+
+export function missingWrist(wrists,landmarks,now){
+  const anchors=wrists?.map((w,side)=>({w,side})).filter(({w})=>usableAnchor(w,now))??[];
+  const matched=new Set();
+  for(const hand of landmarks??[]){
+    const palm=hand?.[0];
+    if(!palm)continue;
+    let best=null,min=.14;
+    for(const candidate of anchors){
+      if(matched.has(candidate.side))continue;
+      const distance=Math.hypot(palm.x-candidate.w.x,palm.y-candidate.w.y);
+      if(distance<min){best=candidate.side;min=distance}
+    }
+    if(best!==null)matched.add(best);
+  }
+  return anchors.find(({side})=>!matched.has(side))?.side??null;
+}
+
+export function chooseWristRescue(wrist,width,height,now){
+  if(!usableAnchor(wrist,now)||width<2||height<2)return null;
+  const shortest=Math.min(width,height);
+  const elbow=Number.isFinite(wrist.elbow?.x)&&Number.isFinite(wrist.elbow?.y)?wrist.elbow:null;
+  const reach=elbow?Math.hypot((wrist.x-elbow.x)*width,(wrist.y-elbow.y)*height):0;
+  const size=Math.round(Math.min(shortest*.52,Math.max(Math.min(224,shortest*.22),reach*1.7)));
+  if(size<2)return null;
+  const extension=elbow&&reach>1?Math.min(.2,size*.17/reach):0;
+  const x=Math.min(width-size,Math.max(0,Math.round((wrist.x+(wrist.x-(elbow?.x??wrist.x))*extension)*width-size/2)));
+  const y=Math.min(height-size,Math.max(0,Math.round((wrist.y+(wrist.y-(elbow?.y??wrist.y))*extension)*height-size/2)));
+  return {x,y,width:size,height:size,frameWidth:width,frameHeight:height,rescue:true};
+}
+
+export function brightenDarkPixels(pixels){
+  const histogram=new Uint32Array(256);
+  let count=0;
+  for(let i=0;i<pixels.length;i+=64){
+    histogram[(pixels[i]*54+pixels[i+1]*183+pixels[i+2]*19)>>8]++;
+    count++;
+  }
+  if(!count)return false;
+  let cumulative=0,median=-1,bright=-1;
+  for(let i=0;i<histogram.length;i++){
+    cumulative+=histogram[i];
+    if(median<0&&cumulative>=count*.5)median=i;
+    if(cumulative>=count*.85){bright=i;break}
+  }
+  // Be gentler with a bright background so the highlights retain detail.
+  if(median<12||median>=75)return false;
+  const gamma=bright>=155?.88:median<45?.70:.82;
+  const curve=Uint8Array.from({length:256},(_,i)=>Math.round(255*(i/255)**gamma));
+  for(let i=0;i<pixels.length;i+=4){
+    pixels[i]=curve[pixels[i]];
+    pixels[i+1]=curve[pixels[i+1]];
+    pixels[i+2]=curve[pixels[i+2]];
+  }
+  return true;
+}
