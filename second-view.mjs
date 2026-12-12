@@ -17,26 +17,80 @@ export function torsoFrame(left,right,hip){
   return {axes:[x,y,cross(x,y)],width};
 }
 
-function reliable(p){
-  return p&&(p.visibility??0)>=.65&&p.x>=.02&&p.x<=.98&&p.y>=.02&&p.y<=.98;
+function reliable(p,min=.65){
+  return p&&(p.visibility??0)>=min&&p.x>=.02&&p.x<=.98&&p.y>=.02&&p.y<=.98;
+}
+
+function cameraWorldPoint(world,i){
+  const p=world?.[i];
+  const xyz=p&&[-p.x,-p.y,-p.z];
+  return point(xyz)?xyz:null;
+}
+
+function cameraTorso(screen,world){
+  if(!screen||!world||!reliable(screen[11])||!reliable(screen[12]))return null;
+  const shoulders=[11,12].map(i=>cameraWorldPoint(world,i));
+  const hips=[23,24].filter(i=>reliable(screen[i])).map(i=>cameraWorldPoint(world,i)).filter(point);
+  if(!hips.length)return null;
+  const frame=torsoFrame(...shoulders,hips.length===2?middle(...hips):hips[0]);
+  return frame?{frame,shoulders}:null;
+}
+
+function armOffsets(screen,world,torso,accept){
+  const {frame,shoulders}=torso;
+  return [0,1].map(side=>[13+side,15+side].map((i,joint)=>{
+    const p=cameraWorldPoint(world,i);
+    if(!p)return null;
+    const offset=subtract(p,shoulders[side]);
+    const relative=frame.axes.map(axis=>dot(offset,axis)/frame.width);
+    return Math.hypot(...relative)<=3&&accept(screen[i],relative,side,joint)?relative:null;
+  }));
 }
 
 export function secondaryArms(screen,world){
-  if(!screen||!world||!reliable(screen[11])||!reliable(screen[12]))return null;
-  // Match the primary avatar's orientation, which negates the camera world axes.
-  const at=i=>world[i]&&[-world[i].x,-world[i].y,-world[i].z];
-  const left=at(11),right=at(12),hips=[23,24].filter(i=>reliable(screen[i])).map(at).filter(point);
-  if(!hips.length)return null;
-  const nearestHip=hips.length===2?middle(...hips):hips[0];
-  const frame=torsoFrame(left,right,nearestHip);
-  if(!frame)return null;
-  return [0,1].map(side=>[13+side,15+side].map(i=>{
-    const joint=at(i);
-    if(!reliable(screen[i])||!point(joint))return null;
-    const offset=subtract(joint,side?right:left);
-    const relative=frame.axes.map(axis=>dot(offset,axis)/frame.width);
-    return Math.hypot(...relative)<=3?relative:null;
-  }));
+  const torso=cameraTorso(screen,world);
+  return torso?armOffsets(screen,world,torso,p=>reliable(p)):null;
+}
+
+const torsoBridgeMs=380;
+const jointBridgeMs=300;
+
+export function createSecondaryArmTracker(){
+  let lastTorso=null;
+  const lastJoints=[[null,null],[null,null]];
+  return (screen,world,now)=>{
+    let torso=cameraTorso(screen,world);
+    if(torso){
+      lastTorso={frame:torso.frame,time:now,screen:[screen[11],screen[12]]};
+    }else{
+      if(!lastTorso||now-lastTorso.time>torsoBridgeMs)return null;
+      const anchor=[0,1].find(side=>{
+        const p=screen?.[11+side],prior=lastTorso.screen[side];
+        return reliable(p,.55)&&cameraWorldPoint(world,11+side)
+          &&Math.hypot(p.x-prior.x,p.y-prior.y)<.12;
+      });
+      if(anchor===undefined)return null;
+      const frame=lastTorso.frame;
+      const visible=cameraWorldPoint(world,11+anchor);
+      const other=cameraWorldPoint(world,12-anchor);
+      if(reliable(screen?.[12-anchor],.48)&&other){
+        const lateral=scale(subtract(other,visible),anchor?-1:1);
+        if(dot(lateral,frame.axes[0])<frame.width*.45)return null;
+      }
+      const span=scale(frame.axes[0],frame.width);
+      const shoulders=anchor?[subtract(visible,span),visible]:[visible,subtract(visible,scale(span,-1))];
+      torso={frame,shoulders};
+    }
+    return armOffsets(screen,world,torso,(p,relative,side,joint)=>{
+      if(reliable(p)){
+        lastJoints[side][joint]={offset:relative,time:now};
+        return true;
+      }
+      const last=lastJoints[side][joint];
+      return !!(last&&now-last.time<=jointBridgeMs&&reliable(p,.5)
+        &&Math.hypot(...subtract(relative,last.offset))<.55);
+    });
+  };
 }
 
 export function projectSecondaryArm(frame,shoulder,offset){

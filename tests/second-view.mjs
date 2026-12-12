@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  armViewLabel,videoConstraints,previewFrameRate,decodePair,encodePair,projectSecondaryArm,selectSecondaryArm,receiveSecondary,respondSecondary,secondaryArms,torsoFrame,
+  armViewLabel,createSecondaryArmTracker,videoConstraints,previewFrameRate,decodePair,encodePair,projectSecondaryArm,selectSecondaryArm,receiveSecondary,respondSecondary,secondaryArms,torsoFrame,
 } from '../second-view.mjs';
 
 const body={11:[-.2,.4,0],12:[.2,.4,0],13:[-.46,.48,-.17],14:[.4,.34,.13],15:[-.12,.68,-.35],
@@ -23,6 +23,30 @@ assert.equal(selectSecondaryArm(localFrame,body[11],[reconstructed[0][0],null],f
 assert.equal(selectSecondaryArm(localFrame,body[11],[null,reconstructed[0][1]],false,true),null);
 assert.equal(selectSecondaryArm(localFrame,body[11],[[.5,0,0],[.51,0,0]],false),null);
 assert.equal(selectSecondaryArm(localFrame,body[11],[[.5,0,0],[2.7,0,0]],false),null);
+const track=createSecondaryArmTracker();
+const healthy=screen.map(p=>({...p}));
+const landmarks=world(1.2,[.3,-.1,.7]);
+assert.deepEqual(track(healthy,landmarks,1000),reconstructed);
+const obscured=healthy.map(p=>({...p}));
+for(const i of [12,23,24])obscured[i].visibility=.3;
+obscured[15].visibility=.57;
+const carried=track(obscured,landmarks,1180);
+assert(carried?.[0]?.every(Boolean),'the complete arm survives a brief weak wrist and obscured hip/shoulder');
+assert(carried[0][1].every((value,i)=>Math.abs(value-reconstructed[0][1][i])<1e-8));
+assert(track(obscured,landmarks,1320)[0][1]===null,'a persistently weak wrist must expire');
+assert.equal(track(obscured,landmarks,1381),null,'old torso geometry expires even while arms remain visible');
+assert.equal(track(undefined,undefined,1400),null);
+const displaced=healthy.map(p=>({...p}));
+displaced[11].x=.78;
+displaced[12].visibility=.3;
+assert.deepEqual(track(healthy,landmarks,1500),reconstructed);
+assert.equal(track(displaced,landmarks,1630),null,'do not bridge a different screen position');
+assert.deepEqual(track(healthy,landmarks,1680),reconstructed);
+const changedWorld=world(1.2,[.3,-.1,.7]);
+changedWorld[15].y+=.3;
+const unreliable=healthy.map(p=>({...p}));
+unreliable[15].visibility=.52;
+assert.equal(track(unreliable,changedWorld,1750)[0][1],null,'reject a large low-confidence wrist jump');
 screen[15].visibility=.35;
 assert.equal(secondaryArms(screen,world(0,[0,0,0]))[0][1],null);
 screen[11].x=.99;

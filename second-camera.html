@@ -24,7 +24,7 @@ video[hidden]{display:none}
 <p><output id="mode"></output></p>
 <p><output id="resolution" for="camera flip"></output><br><output id="received"></output></p>
 <script type="module">
-import {decodePair,gatherPair,respondSecondary,secondaryArms,defaultVideoMode,videoModes,videoConstraints} from './second-view.mjs';
+import {decodePair,gatherPair,respondSecondary,createSecondaryArmTracker,defaultVideoMode,videoModes,videoConstraints} from './second-view.mjs';
 const status=document.querySelector('#status'),button=document.querySelector('#camera');
 const video=document.querySelector('#view'),response=document.querySelector('#response');
 const answer=document.querySelector('#answer'),copy=document.querySelector('#copy');
@@ -152,16 +152,21 @@ async function startTracking(){
     button.textContent='Выключить камеру';
     status.textContent='Поставьте iPhone немного сбоку и сзади. В кадре должны быть плечи, таз и руки.';
     let last=-Infinity,videoTime=-1,wasVisible=false;
+    let lastStream=stream,trackArms=createSecondaryArmTracker();
     const tick=()=>{
       if(!enabled)return;
       frame=requestAnimationFrame(tick);
       const now=performance.now();
       if(!stream||video.readyState<2||videoTime===video.currentTime||now-last<83)return;
+      if(stream!==lastStream){
+        lastStream=stream;
+        trackArms=createSecondaryArmTracker();
+      }
       last=now;
       videoTime=video.currentTime;
       try{
         const r=detector.detectForVideo(poseInput(),now);
-        const arms=secondaryArms(r.landmarks?.[0],r.worldLandmarks?.[0]);
+        const arms=trackArms(r.landmarks?.[0],r.worldLandmarks?.[0],now);
         sender.send(arms??[[null,null],[null,null]],now,!!arms);
         const visible=!!arms?.some(arm=>arm.some(Boolean));
         if(visible!==wasVisible){
