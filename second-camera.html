@@ -21,13 +21,17 @@ video[hidden]{display:none}
 <button id="camera" disabled>Разрешить камеру и подготовить код</button>
 <button id="flip" type="button" disabled>Камера: передняя</button>
 <video id="view" autoplay muted playsinline hidden></video>
-<output id="resolution" for="camera flip"></output>
+<p><output id="mode"></output></p>
+<p><output id="resolution" for="camera flip"></output><br><output id="received"></output></p>
 <script type="module">
-import {decodePair,gatherPair,respondSecondary,secondaryArms} from './second-view.mjs';
+import {decodePair,gatherPair,respondSecondary,secondaryArms,defaultVideoMode,videoModes,videoConstraints} from './second-view.mjs';
 const status=document.querySelector('#status'),button=document.querySelector('#camera');
 const video=document.querySelector('#view'),response=document.querySelector('#response');
 const answer=document.querySelector('#answer'),copy=document.querySelector('#copy');
 const flip=document.querySelector('#flip'),resolution=document.querySelector('#resolution');
+const modeLabel=document.querySelector('#mode'),received=document.querySelector('#received');
+let videoMode=defaultVideoMode,applyingVideoMode=false;
+modeLabel.textContent='Общий режим: '+videoModes[videoMode].label;
 let facing='user';
 function showCamera(){
   flip.textContent='Камера: '+(facing==='user'?'передняя':'задняя');
@@ -37,7 +41,7 @@ function showCamera(){
 function showResolution(){
   const fps=stream?.getVideoTracks()[0]?.getSettings?.().frameRate;
   resolution.textContent=video.videoWidth&&video.videoHeight
-    ?video.videoWidth+' × '+video.videoHeight+(fps?' · '+Math.round(fps)+' FPS захвата':''):'';
+    ?'Камера: '+video.videoWidth+' × '+video.videoHeight+(fps?' · '+Math.round(fps)+' FPS':''):'';
 }
 video.addEventListener('resize',showResolution);
 showCamera();
@@ -74,13 +78,40 @@ copy.onclick=async()=>{
   try{await navigator.clipboard.writeText(answer.value);status.textContent='Код скопирован. Вставьте его на iPad.'}
   catch{answer.focus();answer.select()}
 };
+async function updateSharedVideo(mode,previewLabel){
+  received.textContent=previewLabel?'На iPad: '+previewLabel:'';
+  if(!mode||mode===videoMode)return;
+  videoMode=mode;
+  modeLabel.textContent='Общий режим: '+videoModes[mode].label;
+  if(applyingVideoMode)return;
+  applyingVideoMode=true;
+  try{
+    let requested,track;
+    do{
+      requested=videoMode;
+      track=stream?.getVideoTracks()[0];
+      if(!track)break;
+      try{
+        await track.applyConstraints(videoConstraints(requested,facing));
+        if(stream?.getVideoTracks()[0]===track)showResolution();
+      }catch{
+        if(stream?.getVideoTracks()[0]===track&&requested===videoMode){
+          modeLabel.textContent='Запрошено '+videoModes[requested].label+' · камера сохранила прежний режим';
+        }
+      }
+    }while(requested!==videoMode);
+  }finally{applyingVideoMode=false}
+}
 async function startCamera(){
   const id=session;
-  const media=await navigator.mediaDevices.getUserMedia({audio:false,video:{
-    facingMode:{exact:facing},width:{ideal:3840},height:{ideal:2160},frameRate:{ideal:60,max:60},
-  }});
+  const mode=videoMode;
+  const media=await navigator.mediaDevices.getUserMedia({audio:false,video:videoConstraints(mode,facing)});
   if(session!==id){media.getTracks().forEach(track=>track.stop());return false}
   stream=media;
+  if(mode!==videoMode){
+    try{await media.getVideoTracks()[0].applyConstraints(videoConstraints(videoMode,facing))}catch{}
+    if(session!==id)return false;
+  }
   video.srcObject=stream;
   video.hidden=false;
   await video.play();
@@ -156,9 +187,10 @@ async function preparePair(){
         void startTracking();
       },()=>{
         stop();
+        received.textContent='';
         button.disabled=flip.disabled=true;
         status.textContent='Связь с iPad прервалась. Откройте новое приглашение.';
-      },visible=>{previewEnabled=visible;void syncPreview()});
+      },visible=>{previewEnabled=visible;void syncPreview()},updateSharedVideo);
     };
     await peer.setRemoteDescription(offer);
     const videoSlot=peer.getTransceivers().find(t=>t.receiver.track.kind==='video');

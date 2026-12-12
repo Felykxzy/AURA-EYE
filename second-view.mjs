@@ -100,10 +100,33 @@ function parsePacket(data){
   try{return JSON.parse(data)}catch{return null}
 }
 
+export const defaultVideoMode='4k60';
+export const videoModes=Object.freeze({
+  '4k60':{label:'4K · 60 FPS',width:3840,height:2160,fps:60},
+  '4k30':{label:'4K · 30 FPS',width:3840,height:2160,fps:30},
+  '1080p60':{label:'1080p · 60 FPS',width:1920,height:1080,fps:60},
+  '1080p30':{label:'1080p · 30 FPS',width:1920,height:1080,fps:30},
+});
+const knownMode=mode=>Object.hasOwn(videoModes,mode);
+export function videoConstraints(mode,facing){
+  const {width,height,fps}=videoModes[knownMode(mode)?mode:defaultVideoMode];
+  return {
+    facingMode:{exact:facing},width:{ideal:width,max:width},height:{ideal:height,max:height},
+    frameRate:{ideal:fps,max:fps},
+  };
+}
+
+export function videoQualityLabel(quality){
+  if(!quality||![quality.width,quality.height].every(v=>Number.isInteger(v)&&v>0&&v<=8192))return '';
+  const fps=quality.fps;
+  return quality.width+' × '+quality.height+(Number.isInteger(fps)&&fps>=0&&fps<=120?' · '+fps+' FPS':'');
+}
+
 export function receiveSecondary(channel,announce){
   let best=null,sample=null,pingTimer=null,connected=false,preview=true;
+  let mode=defaultVideoMode,receivedVideo=null,sequence=0;
   const ping=()=>{
-    if(channel.readyState==='open')channel.send(JSON.stringify({kind:'ping',time:performance.now(),preview}));
+    if(channel.readyState==='open')channel.send(JSON.stringify({kind:'ping',time:performance.now(),sequence:++sequence,preview,mode,receivedVideo}));
   };
   channel.onopen=()=>{
     connected=true;
@@ -140,18 +163,25 @@ export function receiveSecondary(channel,announce){
     snapshot,
     get(now){return snapshot(now)?.arms??null},
     setPreview(value){preview=value;ping()},
+    setVideoMode(value){if(knownMode(value)){mode=value;ping()}},
+    reportVideo(value){receivedVideo=value},
     close(){clear();channel.close()},
   };
 }
 
-export function respondSecondary(channel,onOpen,onClose,onPreview=()=>{}){
-  let streaming=true;
+export function respondSecondary(channel,onOpen,onClose,onPreview=()=>{},onVideo=()=>{}){
+  let streaming=true,lastControl=-Infinity;
   channel.onopen=onOpen;
   channel.onclose=onClose;
   channel.onmessage=({data})=>{
     const m=parsePacket(data);
     if(channel.readyState==='open'&&m?.kind==='ping'&&Number.isFinite(m.time)){
       channel.send(JSON.stringify({kind:'pong',echo:m.time,time:performance.now()}));
+      const order=Number.isSafeInteger(m.sequence)?m.sequence:m.time;
+      if(order<=lastControl)return;
+      lastControl=order;
+      const mode=knownMode(m.mode)?m.mode:null;
+      onVideo(mode,videoQualityLabel(m.receivedVideo));
       if(typeof m.preview==='boolean'&&m.preview!==streaming){
         streaming=m.preview;
         onPreview(streaming);
@@ -192,7 +222,12 @@ export function mountSecondaryControl(nav,cameraActive){
       <p><label>Код ответа с iPhone<br><textarea data-answer rows="3" autocapitalize="off" spellcheck="false"></textarea></label></p>
       <button data-connect>Подключить</button>
     </div>
-    <p data-options hidden><label><input type="checkbox" data-prefer> Приоритет iPhone для рук</label></p>
+    <div data-options hidden>
+      <p><label>Качество на обоих устройствах
+        <select data-quality-mode>${Object.entries(videoModes).map(([key,mode])=>`<option value="${key}">${mode.label}</option>`).join('')}</select>
+      </label></p>
+      <p><label><input type="checkbox" data-prefer> Приоритет iPhone для рук</label></p>
+    </div>
     <p><button data-stop hidden>Отключить iPhone</button></p>`;
   const overlay=document.createElement('section');
   overlay.hidden=true;
@@ -209,6 +244,7 @@ export function mountSecondaryControl(nav,cameraActive){
   const resetVideoQuality=()=>{
     videoSample=receivedFps=null;
     qualityReadout.textContent='';
+    receiver?.reportVideo(null);
   };
   const updateVideoQuality=now=>{
     if(!videoVisible||!video.videoWidth)return;
@@ -223,14 +259,17 @@ export function mountSecondaryControl(nav,cameraActive){
         videoSample=sample;
       }
     }
-    const value=video.videoWidth+' × '+video.videoHeight+(receivedFps===null?'':' · '+receivedFps+' FPS');
+    const previewQuality={width:video.videoWidth,height:video.videoHeight,fps:receivedFps};
+    receiver?.reportVideo(previewQuality);
+    const value=videoQualityLabel(previewQuality);
     if(qualityReadout.textContent!==value)qualityReadout.textContent=value;
   };
   const el=name=>panel.querySelector('[data-'+name+']');
   const start=el('start'),pair=el('pair'),answer=el('answer'),connect=el('connect'),stop=el('stop');
   const status=message=>{el('status').textContent=message};
   let peer=null,receiver=null,invite='',applied=false;
-  const prefer=el('prefer');
+  const prefer=el('prefer'),mode=el('quality-mode');
+  mode.onchange=()=>receiver?.setVideoMode(mode.value);
   const refreshOverlay=()=>{
     const now=performance.now(),sample=receiver?.snapshot(now);
     updateVideoQuality(now);
@@ -308,6 +347,7 @@ export function mountSecondaryControl(nav,cameraActive){
         debugTimer=null;
         if(connected){
           pair.hidden=true;
+          receiver?.setVideoMode(mode.value);
           refreshOverlay();
           debugTimer=setInterval(refreshOverlay,150);
         }

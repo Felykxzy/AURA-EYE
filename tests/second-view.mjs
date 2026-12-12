@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  armViewLabel,previewFrameRate,decodePair,encodePair,projectSecondaryArm,receiveSecondary,respondSecondary,secondaryArms,torsoFrame,
+  armViewLabel,videoConstraints,previewFrameRate,decodePair,encodePair,projectSecondaryArm,receiveSecondary,respondSecondary,secondaryArms,torsoFrame,
 } from '../second-view.mjs';
 
 const body={11:[-.2,.4,0],12:[.2,.4,0],13:[-.46,.48,-.17],14:[.4,.34,.13],15:[-.12,.68,-.35],
@@ -33,10 +33,25 @@ const left=channel(),right=channel();
 left.send=data=>right.onmessage({data});
 right.send=data=>left.onmessage({data});
 const previewStates=[];
-const phone=respondSecondary(right,()=>{},()=>{},show=>previewStates.push(show));
+const sharedQuality=[];
+const phone=respondSecondary(right,()=>{},()=>{},show=>previewStates.push(show),
+  (mode,previewLabel)=>sharedQuality.push({mode,previewLabel}));
 const host=receiveSecondary(left,()=>{});
 try{
   left.onopen();
+  assert.equal(sharedQuality.at(-1).mode,'4k60');
+  host.reportVideo({width:1280,height:720,fps:28});
+  host.setVideoMode('1080p30');
+  assert.deepEqual(sharedQuality.at(-1),{mode:'1080p30',previewLabel:'1280 × 720 · 28 FPS'});
+  left.send(JSON.stringify({kind:'ping',time:performance.now(),sequence:1,mode:'4k60',preview:true}));
+  assert.equal(sharedQuality.at(-1).mode,'1080p30');
+  host.setVideoMode('unknown-mode');
+  assert.equal(sharedQuality.at(-1).mode,'1080p30');
+  host.reportVideo(null);
+  host.setPreview(false);
+  assert.equal(sharedQuality.at(-1).previewLabel,'');
+  host.setPreview(true);
+  previewStates.length=0;
   phone.send(reconstructed,performance.now()-100);
   assert.deepEqual(host.get(performance.now()),reconstructed);
   assert.equal(armViewLabel(reconstructed[0],[false,true]),'локоть видит · кисть на модели');
@@ -59,3 +74,7 @@ assert.equal(previewFrameRate({time:1,frames:2},{time:1001,frames:32}),30);
 assert.equal(previewFrameRate({time:1,frames:2},{time:1001,frames:2}),0);
 assert.equal(previewFrameRate({time:1,frames:10},{time:1001,frames:2}),null);
 assert.equal(previewFrameRate({time:1,frames:2},{time:151,frames:11}),null);
+assert.deepEqual(videoConstraints('1080p30','user'),{
+  facingMode:{exact:'user'},width:{ideal:1920,max:1920},height:{ideal:1080,max:1080},
+  frameRate:{ideal:30,max:30},
+});
