@@ -107,7 +107,7 @@ export function receiveSecondary(channel,announce){
   };
   channel.onopen=()=>{
     connected=true;
-    announce('iPhone подключён. Включите на нём камеру.');
+    announce('iPhone подключён. Поставьте его сбоку и немного сзади.');
     ping();
     pingTimer=setInterval(ping,1000);
   };
@@ -157,7 +157,7 @@ export function respondSecondary(channel,onOpen,onClose){
   };
 }
 
-export function mountSecondaryControl(nav){
+export function mountSecondaryControl(nav,cameraActive){
   const trigger=document.createElement('button');
   trigger.textContent='2-я камера';
   nav.append(trigger);
@@ -204,6 +204,7 @@ export function mountSecondaryControl(nav){
   stop.onclick=disconnect;
   window.addEventListener('pagehide',disconnect);
   start.onclick=async()=>{
+    if(!cameraActive()){status('Сначала включите камеру на iPad');return}
     disconnect();
     start.disabled=true;
     status('Создаю приглашение…');
