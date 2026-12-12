@@ -1,0 +1,12 @@
+const endpoint='wss://aura-eye-remote-alpha1.stasikyarosh2000.workers.dev/';
+export function roomKey(){return Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('')}
+export function connectRoom(key,role,{localStream,onStream=()=>{},onStatus=()=>{}}={}){
+ if(!/^[a-f0-9]{48}$/.test(key))throw Error('Invalid room');
+ let ws,pc,closed=false,retry,chain=Promise.resolve(),generation=0,queued=[];
+ function reset(){generation++;pc?.close();pc=null;queued=[]}
+ function send(d){if(ws?.readyState===1)ws.send(JSON.stringify(d))}
+ function peer(){if(pc)return pc;const p=pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});p.onicecandidate=e=>{if(e.candidate&&pc===p)send({type:'ice',candidate:e.candidate.toJSON()})};p.ontrack=e=>{if(pc===p)onStream(e.streams[0]||new MediaStream([e.track]))};p.onconnectionstatechange=()=>{if(pc===p)onStatus(p.connectionState)};if(role==='ipad')for(const t of localStream.getVideoTracks())p.addTrack(t,localStream);else p.addTransceiver('video',{direction:'recvonly'});return p}
+ async function receive(d){if(d.type==='peers'){if(d.count!==2){reset();onStatus('waiting');return}if(role==='pc'){reset();const p=peer();await p.setLocalDescription(await p.createOffer());if(pc===p)send({type:'offer',description:p.localDescription})}return}if(d.type==='offer'&&role==='ipad'){const p=peer();await p.setRemoteDescription(d.description);for(const c of queued.splice(0))await p.addIceCandidate(c);await p.setLocalDescription(await p.createAnswer());if(pc===p)send({type:'answer',description:p.localDescription})}else if(d.type==='answer'&&role==='pc'&&pc){await pc.setRemoteDescription(d.description);for(const c of queued.splice(0))await pc.addIceCandidate(c)}else if(d.type==='ice'){if(pc?.remoteDescription)await pc.addIceCandidate(d.candidate);else if(queued.length<128)queued.push(d.candidate)}}
+ function open(){if(closed)return;const socket=ws=new WebSocket(endpoint+key+'?role='+role);onStatus('connecting');socket.onmessage=e=>{if(ws!==socket)return;chain=chain.then(()=>ws===socket&&!closed?receive(JSON.parse(e.data)):null).catch(e=>onStatus('Ошибка: '+e.message))};socket.onclose=()=>{if(closed||ws!==socket)return;reset();onStatus('reconnecting');retry=setTimeout(open,1500)};socket.onerror=()=>socket.close()}
+ open();return {close(){closed=true;clearTimeout(retry);reset();ws?.close()},stats:async()=>pc?await pc.getStats():null};
+}
