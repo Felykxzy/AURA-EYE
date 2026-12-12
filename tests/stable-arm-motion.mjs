@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {matchHands,elbowTurnRate} from '../stable-arm-motion.mjs';
+import {matchHands,elbowTurnRate,hiddenArmWeight} from '../stable-arm-motion.mjs';
 const p=(x)=>({x,y:.4,time:900});
 const hand=(x,label)=>({q:[p(x)],label});
 const left=hand(.62,'Right'),right=hand(.39,'Left');
@@ -11,3 +11,6 @@ assert.equal(elbowTurnRate(.05,.95),5);
 assert.equal(elbowTurnRate(.4,.45),5);
 assert.equal(elbowTurnRate(.4,.95),12);
 console.log('PASS crossed-hand assignment, partial input and confidence-gated elbow motion');
+assert.equal(hiddenArmWeight(179),0);
+assert.equal(hiddenArmWeight(390),.5);
+assert.equal(hiddenArmWeight(600),1);

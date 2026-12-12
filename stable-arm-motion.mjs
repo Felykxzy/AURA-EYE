@@ -35,3 +35,8 @@ export function elbowTurnRate(bend,confidence){
   const clear= smooth((confidence-.5)/.35);
   return 5+7*clear*smooth((bend-.08)/.27);
 }
+
+export function hiddenArmWeight(age){
+  const progress=Math.min(1,Math.max(0,(age-180)/420));
+  return progress*progress*(3-2*progress);
+}
