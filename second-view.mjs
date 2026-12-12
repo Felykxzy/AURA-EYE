@@ -122,7 +122,7 @@ export function videoQualityLabel(quality){
   return quality.width+' × '+quality.height+(Number.isInteger(fps)&&fps>=0&&fps<=120?' · '+fps+' FPS':'');
 }
 
-export function receiveSecondary(channel,announce){
+export function receiveSecondary(channel,announce,onSample=()=>{}){
   let best=null,sample=null,pingTimer=null,connected=false,preview=true;
   let mode=defaultVideoMode,receivedVideo=null,sequence=0;
   const ping=()=>{
@@ -157,6 +157,7 @@ export function receiveSecondary(channel,announce){
     const age=remoteSampleAge(now,m.time,best.offset);
     if(age<-50||age>remoteMaxAgeMs||sample&&m.time<=sample.time)return;
     sample={time:m.time,hostTime:m.time-best.offset,arms:m.arms,torso:m.torso??true};
+    onSample(sample,now);
   };
   const snapshot=now=>connected&&sample&&now-sample.hostTime<=remoteMaxAgeMs?sample:null;
   return {
@@ -206,7 +207,7 @@ export function previewFrameRate(previous,current){
   return Math.round(frames*1000/elapsed);
 }
 
-export function mountSecondaryControl(nav,cameraActive){
+export function mountSecondaryControl(nav,cameraActive,onArms=()=>{}){
   const trigger=document.createElement('button');
   trigger.textContent='2-я камера';
   nav.append(trigger);
@@ -351,7 +352,7 @@ export function mountSecondaryControl(nav,cameraActive){
           refreshOverlay();
           debugTimer=setInterval(refreshOverlay,150);
         }
-      });
+      },(sample,now)=>{if(peer===current)onArms(sample.arms,now)});
       await current.setLocalDescription(await current.createOffer());
       const code=await gatherPair(current);
       if(peer!==current)return;

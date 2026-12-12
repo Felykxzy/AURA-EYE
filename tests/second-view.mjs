@@ -36,7 +36,8 @@ const previewStates=[];
 const sharedQuality=[];
 const phone=respondSecondary(right,()=>{},()=>{},show=>previewStates.push(show),
   (mode,previewLabel)=>sharedQuality.push({mode,previewLabel}));
-const host=receiveSecondary(left,()=>{});
+const liveArms=[];
+const host=receiveSecondary(left,()=>{},sample=>liveArms.push(sample.arms));
 try{
   left.onopen();
   assert.equal(sharedQuality.at(-1).mode,'4k60');
@@ -54,6 +55,7 @@ try{
   previewStates.length=0;
   phone.send(reconstructed,performance.now()-100);
   assert.deepEqual(host.get(performance.now()),reconstructed);
+  assert.deepEqual(liveArms,[reconstructed]);
   assert.equal(armViewLabel(reconstructed[0],[false,true]),'локоть видит · кисть на модели');
   assert.equal(armViewLabel(null,[false,false]),'локоть — · кисть —');
   host.setPreview(false);
@@ -64,6 +66,7 @@ try{
   assert.deepEqual(host.get(performance.now()),reconstructed);
   right.send(JSON.stringify({kind:'arms',arms:[[[99,0,0],null],[null,null]],time:performance.now()}));
   assert.deepEqual(host.get(performance.now()),reconstructed);
+  assert.deepEqual(liveArms,[reconstructed]);
   phone.send([[null,null],[null,null]],performance.now(),false);
   assert.equal(host.snapshot(performance.now()).torso,false);
 }finally{host.close()}
