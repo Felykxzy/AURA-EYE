@@ -16,3 +16,4 @@ console.log(JSON.stringify({status:'PASS',joints:joints.size,meshes:g.meshes?.le
 await import('./second-view.mjs');
 await import('./hand-crop.mjs');
 await import('./idle-render.mjs');
+await import('./palm-history.mjs');

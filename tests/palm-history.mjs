@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {createPalmHistory} from '../palm-history.mjs';
+
+const palms=createPalmHistory();
+const left=[{x:.31,y:.28,z:0}],right=[{x:.70,y:.29,z:0}],nextLeft=[{x:.32,y:.3,z:0}];
+assert(palms.remember(0,left,100,230));
+assert(palms.remember(1,right,200,330));
+assert(palms.remember(0,nextLeft,410,480));
+assert.deepEqual(palms.points(481),[nextLeft,right],'a single-hand result preserves the other side');
+assert.equal(palms.remember(0,left,100,490),false,'an older result cannot replace a fresh side');
+assert(!palms.expire(809));
+assert(palms.expire(810));
+assert.deepEqual(palms.points(810),[nextLeft],'only the expired hand is removed');
+assert(palms.expire(960));
+assert.deepEqual(palms.points(960),[]);
+assert.equal(palms.remember(1,right,0,900),false,'stale data cannot bring a hand back');
+assert(palms.remember(1,right,900,950));
+palms.reset();
+assert.deepEqual(palms.points(950),[]);
+console.log('PASS alternating left/right palm updates, independent expiration and old-frame rejection');
