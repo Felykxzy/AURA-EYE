@@ -170,6 +170,12 @@ export function armViewLabel(arm,used){
   return 'локоть '+label(0)+' · кисть '+label(1);
 }
 
+export function previewFrameRate(previous,current){
+  const elapsed=current.time-previous.time,frames=current.frames-previous.frames;
+  if(elapsed<900||frames<0)return null;
+  return Math.round(frames*1000/elapsed);
+}
+
 export function mountSecondaryControl(nav,cameraActive){
   const trigger=document.createElement('button');
   trigger.textContent='2-я камера';
@@ -194,11 +200,32 @@ export function mountSecondaryControl(nav,cameraActive){
   overlay.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
     <strong>iPhone</strong><button data-video-toggle type="button" style="font-size:11px;padding:4px 7px">Скрыть видео</button></div>
     <video data-video autoplay muted playsinline style="display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#09090b;margin:4px 0"></video>
-    <div data-tracking></div><div data-left></div><div data-right></div>`;
+    <div data-preview-quality></div><div data-tracking></div><div data-left></div><div data-right></div>`;
   document.body.append(panel,overlay);
   const video=overlay.querySelector('[data-video]'),toggle=overlay.querySelector('[data-video-toggle]');
   const tracking=overlay.querySelector('[data-tracking]'),left=overlay.querySelector('[data-left]'),right=overlay.querySelector('[data-right]');
-  let videoVisible=true,debugTimer=null,lastUse=null;
+  const qualityReadout=overlay.querySelector('[data-preview-quality]');
+  let videoVisible=true,debugTimer=null,lastUse=null,videoSample=null,receivedFps=null;
+  const resetVideoQuality=()=>{
+    videoSample=receivedFps=null;
+    qualityReadout.textContent='';
+  };
+  const updateVideoQuality=now=>{
+    if(!videoVisible||!video.videoWidth)return;
+    const quality=video.getVideoPlaybackQuality?.();
+    if(quality&&Number.isFinite(quality.totalVideoFrames)&&Number.isFinite(quality.droppedVideoFrames)){
+      const sample={time:now,frames:quality.totalVideoFrames-quality.droppedVideoFrames};
+      if(!videoSample||sample.frames<videoSample.frames){
+        videoSample=sample;
+        receivedFps=null;
+      }else if(now-videoSample.time>=900){
+        receivedFps=previewFrameRate(videoSample,sample);
+        videoSample=sample;
+      }
+    }
+    const value=video.videoWidth+' × '+video.videoHeight+(receivedFps===null?'':' · '+receivedFps+' FPS');
+    if(qualityReadout.textContent!==value)qualityReadout.textContent=value;
+  };
   const el=name=>panel.querySelector('[data-'+name+']');
   const start=el('start'),pair=el('pair'),answer=el('answer'),connect=el('connect'),stop=el('stop');
   const status=message=>{el('status').textContent=message};
@@ -206,6 +233,7 @@ export function mountSecondaryControl(nav,cameraActive){
   const prefer=el('prefer');
   const refreshOverlay=()=>{
     const now=performance.now(),sample=receiver?.snapshot(now);
+    updateVideoQuality(now);
     const used=lastUse&&now-lastUse.time<=remoteMaxAgeMs?lastUse.used:null;
     tracking.textContent=!sample?'Нет свежих точек':!sample.torso?'Корпус не распознан':'Точки с iPhone';
     left.textContent='Л: '+armViewLabel(sample?.arms[0],used?.[0]);
@@ -213,6 +241,7 @@ export function mountSecondaryControl(nav,cameraActive){
   };
   toggle.onclick=()=>{
     videoVisible=!videoVisible;
+    resetVideoQuality();
     video.style.display=videoVisible?'block':'none';
     toggle.textContent=videoVisible?'Скрыть видео':'Показать видео';
     receiver?.setPreview(videoVisible);
@@ -235,6 +264,7 @@ export function mountSecondaryControl(nav,cameraActive){
     pair.hidden=stop.hidden=overlay.hidden=el('options').hidden=true;
     prefer.checked=false;
     video.srcObject=null;
+    resetVideoQuality();
     video.style.display='block';
     videoVisible=true;
     toggle.textContent='Скрыть видео';
@@ -261,6 +291,7 @@ export function mountSecondaryControl(nav,cameraActive){
       current.ontrack=({track,streams})=>{
         if(peer!==current||track.kind!=='video')return;
         video.srcObject=streams[0]??new MediaStream([track]);
+        resetVideoQuality();
         void video.play().catch(()=>{});
       };
       current.onconnectionstatechange=()=>{

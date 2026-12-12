@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  armViewLabel,decodePair,encodePair,projectSecondaryArm,receiveSecondary,respondSecondary,secondaryArms,torsoFrame,
+  armViewLabel,previewFrameRate,decodePair,encodePair,projectSecondaryArm,receiveSecondary,respondSecondary,secondaryArms,torsoFrame,
 } from '../second-view.mjs';
 
 const body={11:[-.2,.4,0],12:[.2,.4,0],13:[-.46,.48,-.17],14:[.4,.34,.13],15:[-.12,.68,-.35],
@@ -54,3 +54,8 @@ try{
 }finally{host.close()}
 assert.equal(host.get(performance.now()),null);
 console.log('PASS second camera coordinate projection, pairing, out-of-order and stale samples');
+assert.equal(previewFrameRate({time:1,frames:2},{time:1001,frames:62}),60);
+assert.equal(previewFrameRate({time:1,frames:2},{time:1001,frames:32}),30);
+assert.equal(previewFrameRate({time:1,frames:2},{time:1001,frames:2}),0);
+assert.equal(previewFrameRate({time:1,frames:10},{time:1001,frames:2}),null);
+assert.equal(previewFrameRate({time:1,frames:2},{time:151,frames:11}),null);
