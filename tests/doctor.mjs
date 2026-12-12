@@ -18,3 +18,4 @@ await import('./hand-crop.mjs');
 await import('./idle-render.mjs');
 await import('./palm-history.mjs');
 await import('./stable-arm-motion.mjs');
+await import('./stable-contacts.mjs');

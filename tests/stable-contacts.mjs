@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {handContactOffsets} from '../stable-contacts.mjs';
+const pose=[[0,1.35,0],[-.42,.78,0],[.42,.78,0],[-.6,.5,.1],[.6,.5,.1],[-.4,.3,.2],[.3,.5,.1]];
+const palm=(center,normal)=>({center,normal});
+const together=[palm([-.04,.8,0],[1,0,0]),palm([.04,.8,0],[-1,0,0])];
+const contact=handContactOffsets(pose,together);
+assert(contact[0][0]>.02&&contact[1][0]<-.02);
+assert.deepEqual(handContactOffsets(pose,[together[0],palm([.04,.8,0],[1,0,0])]),[null,null]);
+assert.deepEqual(handContactOffsets(pose,[together[0],palm([.5,.8,0],[-1,0,0])]),[null,null]);
+assert(handContactOffsets(pose,[palm([0,1.58,0],[0,1,0]),null])[0][1]<0);
+const atForearm=[palm([.42,.6,.1],[0,1,0]),palm([.2,.5,.1],[1,0,0])];
+assert(handContactOffsets(pose,atForearm)[0][1]<0);
+assert.deepEqual(handContactOffsets(pose,[null,null]),[null,null]);
+console.log('PASS palm-to-palm, head and forearm contacts, same-facing rejection and release');
