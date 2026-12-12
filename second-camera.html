@@ -19,25 +19,44 @@ video[hidden]{display:none}
   <button id="copy">Скопировать код ответа</button>
 </section>
 <button id="camera" disabled>Разрешить камеру и подготовить код</button>
+<button id="flip" type="button" disabled>Камера: передняя</button>
 <video id="view" autoplay muted playsinline hidden></video>
+<output id="resolution" for="camera flip"></output>
 <script type="module">
 import {decodePair,gatherPair,respondSecondary,secondaryArms} from './second-view.mjs';
 const status=document.querySelector('#status'),button=document.querySelector('#camera');
 const video=document.querySelector('#view'),response=document.querySelector('#response');
 const answer=document.querySelector('#answer'),copy=document.querySelector('#copy');
+const flip=document.querySelector('#flip'),resolution=document.querySelector('#resolution');
+let facing='user';
+function showCamera(){
+  flip.textContent='Камера: '+(facing==='user'?'передняя':'задняя');
+  // Mirror only the local selfie preview. Inference and the remote feed use the original frame.
+  video.style.transform=facing==='user'?'scaleX(-1)':'';
+}
+function showResolution(){
+  resolution.textContent=video.videoWidth&&video.videoHeight
+    ?video.videoWidth+' × '+video.videoHeight:'';
+}
+video.addEventListener('resize',showResolution);
+showCamera();
 let peer,sender,detector,stream,frame=0,enabled=false,offer,session=0,previewSender=null,previewEnabled=true;
 function stop(){
   enabled=false;
   session++;
   cancelAnimationFrame(frame);
-  stream?.getTracks().forEach(track=>track.stop());
-  stream=null;
+  releaseCamera();
   void syncPreview();
-  video.srcObject=null;
-  video.hidden=true;
   detector?.close();
   detector=null;
   button.textContent='Включить камеру';
+}
+function releaseCamera(){
+  stream?.getTracks().forEach(track=>track.stop());
+  stream=null;
+  video.srcObject=null;
+  video.hidden=true;
+  resolution.textContent='';
 }
 async function syncPreview(){
   const out=previewSender;
@@ -45,13 +64,8 @@ async function syncPreview(){
   const track=previewEnabled?stream?.getVideoTracks()[0]??null:null;
   try{
     if(out.track!==track)await out.replaceTrack(track);
-    if(!track)return;
-    const params=out.getParameters();
-    if(!params.encodings?.length)return;
-    Object.assign(params.encodings[0],{maxBitrate:220000,maxFramerate:12,scaleResolutionDownBy:2});
-    await out.setParameters(params);
   }catch{
-    // Sender parameters depend on the browser and codec. Pose messages are independent of video.
+    // A closed video sender must not interrupt the pose channel.
   }
 }
 window.addEventListener('pagehide',()=>{stop();peer?.close()});
@@ -62,21 +76,36 @@ copy.onclick=async()=>{
 async function startCamera(){
   const id=session;
   const media=await navigator.mediaDevices.getUserMedia({audio:false,video:{
-    facingMode:{ideal:'environment'},width:{ideal:960},height:{ideal:540},frameRate:{ideal:30,max:30},
+    facingMode:{exact:facing},width:{ideal:3840},height:{ideal:2160},frameRate:{ideal:30,max:30},
   }});
   if(session!==id){media.getTracks().forEach(track=>track.stop());return false}
   stream=media;
   video.srcObject=stream;
   video.hidden=false;
   await video.play();
+  showResolution();
   await syncPreview();
   return session===id;
+}
+let inferenceCanvas=null;
+function poseInput(){
+  const {videoWidth:width,videoHeight:height}=video;
+  const edge=Math.max(width,height);
+  if(edge<=960)return video;
+  inferenceCanvas??=document.createElement('canvas');
+  const w=Math.max(1,Math.round(width*960/edge)),h=Math.max(1,Math.round(height*960/edge));
+  if(inferenceCanvas.width!==w)inferenceCanvas.width=w;
+  if(inferenceCanvas.height!==h)inferenceCanvas.height=h;
+  const context=inferenceCanvas.getContext('2d');
+  if(!context)return video;
+  context.drawImage(video,0,0,w,h);
+  return inferenceCanvas;
 }
 async function startTracking(){
   if(enabled)return;
   enabled=true;
   const id=session;
-  button.disabled=true;
+  button.disabled=flip.disabled=true;
   status.textContent='Запускаю трекер…';
   try{
     if(!stream&&!await startCamera())return;
@@ -95,11 +124,11 @@ async function startTracking(){
       if(!enabled)return;
       frame=requestAnimationFrame(tick);
       const now=performance.now();
-      if(video.readyState<2||videoTime===video.currentTime||now-last<83)return;
+      if(!stream||video.readyState<2||videoTime===video.currentTime||now-last<83)return;
       last=now;
       videoTime=video.currentTime;
       try{
-        const r=detector.detectForVideo(video,now);
+        const r=detector.detectForVideo(poseInput(),now);
         const arms=secondaryArms(r.landmarks?.[0],r.worldLandmarks?.[0]);
         sender.send(arms??[[null,null],[null,null]],now,!!arms);
         const visible=!!arms?.some(arm=>arm.some(Boolean));
@@ -111,10 +140,10 @@ async function startTracking(){
     };
     frame=requestAnimationFrame(tick);
   }catch(e){stop();status.textContent=e.message}
-  finally{button.disabled=peer?.connectionState!=='connected'}
+  finally{button.disabled=flip.disabled=peer?.connectionState!=='connected'}
 }
 async function preparePair(){
-  button.disabled=true;
+  button.disabled=flip.disabled=true;
   status.textContent='Разрешите доступ к камере…';
   try{
     if(!await startCamera())return;
@@ -126,7 +155,7 @@ async function preparePair(){
         void startTracking();
       },()=>{
         stop();
-        button.disabled=true;
+        button.disabled=flip.disabled=true;
         status.textContent='Связь с iPad прервалась. Откройте новое приглашение.';
       },visible=>{previewEnabled=visible;void syncPreview()});
     };
@@ -146,10 +175,36 @@ async function preparePair(){
     peer?.close();
     peer=sender=previewSender=null;
     button.textContent='Разрешить камеру и подготовить код';
-    button.disabled=false;
+    button.disabled=flip.disabled=false;
     status.textContent=e.message;
   }
 }
+flip.onclick=async()=>{
+  const previous=facing;
+  facing=facing==='user'?'environment':'user';
+  showCamera();
+  if(!stream)return;
+  const id=session;
+  button.disabled=flip.disabled=true;
+  status.textContent='Переключаю камеру…';
+  // iOS can stop an existing capture when another camera is opened.
+  releaseCamera();
+  try{
+    if(await startCamera())status.textContent='Камера переключена';
+  }catch(e){
+    if(id!==session)return;
+    releaseCamera();
+    facing=previous;
+    showCamera();
+    try{
+      if(await startCamera())status.textContent='Не удалось переключить камеру. Предыдущая камера восстановлена.';
+    }catch{
+      if(id===session){stop();status.textContent=e.message}
+    }
+  }finally{
+    if(id===session||peer?.connectionState==='connected')button.disabled=flip.disabled=peer?.connectionState!=='connected';
+  }
+};
 button.onclick=()=>{
   if(enabled){stop();status.textContent='Камера выключена';return}
   if(peer?.connectionState==='connected')void startTracking();
@@ -157,8 +212,8 @@ button.onclick=()=>{
 };
 try{
   offer=await decodePair(location.hash.slice(1),'offer');
-  button.disabled=false;
-  status.textContent='Разрешите камеру, чтобы подготовить код для iPad.';
+  button.disabled=flip.disabled=false;
+  status.textContent='Выберите камеру и разрешите доступ для подключения.';
 }catch(e){status.textContent='Откройте приглашение с iPad. '+e.message}
 </script>
 </html>
