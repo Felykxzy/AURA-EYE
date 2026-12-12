@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {matchHands,elbowTurnRate} from '../stable-arm-motion.mjs';
+const p=(x)=>({x,y:.4,time:900});
+const hand=(x,label)=>({q:[p(x)],label});
+const left=hand(.62,'Right'),right=hand(.39,'Left');
+const match=matchHands([right,left],[p(.62),p(.39)],[p(.61),p(.40)],1000);
+assert.deepEqual(match.map(v=>v.side),[1,0],'crossed wrists outweigh flipped labels');
+assert.deepEqual(matchHands([hand(.81,'Left'),right],[p(.38),p(.4)],[null,null],1000).map(v=>v.candidate),[right]);
+assert.equal(matchHands([hand(.65,'Right')],[null,null],[null,null],1000)[0].side,1);
+assert.equal(elbowTurnRate(.05,.95),5);
+assert.equal(elbowTurnRate(.4,.45),5);
+assert.equal(elbowTurnRate(.4,.95),12);
+console.log('PASS crossed-hand assignment, partial input and confidence-gated elbow motion');
