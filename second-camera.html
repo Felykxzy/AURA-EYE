@@ -24,8 +24,17 @@ video[hidden]{display:none}
 <p><output id="mode"></output></p>
 <p><output id="resolution" for="camera flip"></output><br><output id="received"></output></p>
 <script type="module">
-import {decodePair,gatherPair,respondSecondary,createSecondaryArmTracker,defaultVideoMode,videoModes,videoConstraints} from './second-view.mjs';
 const status=document.querySelector('#status'),button=document.querySelector('#camera');
+const {
+  decodePair,gatherPair,respondSecondary,createSecondaryArmTracker,defaultVideoMode,videoModes,videoConstraints,
+}=await import('./second-view.mjs?v=arm-tracker-2').catch(error=>{
+  status.textContent='Не загрузилось обновление второй камеры. Обновите эту страницу.';
+  throw error;
+});
+if(typeof createSecondaryArmTracker!=='function'){
+  status.textContent='Загрузилась старая версия трекера. Откройте новое приглашение с iPad.';
+  throw Error('Incompatible second-camera module');
+}
 const video=document.querySelector('#view'),response=document.querySelector('#response');
 const answer=document.querySelector('#answer'),copy=document.querySelector('#copy');
 const flip=document.querySelector('#flip'),resolution=document.querySelector('#resolution');

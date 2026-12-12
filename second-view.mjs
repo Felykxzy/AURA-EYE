@@ -422,6 +422,8 @@ export function mountSecondaryControl(nav,cameraActive,onArms=()=>{}){
       const code=await gatherPair(current);
       if(peer!==current)return;
       const url=new URL('./second-camera.html',location.href);
+      const version=new URL(import.meta.url).searchParams.get('v');
+      if(version)url.searchParams.set('v',version);
       url.hash=code;
       invite=url.href;
       pair.hidden=false;
