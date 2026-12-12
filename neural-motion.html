@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {createPalmHistory} from './palm-history.mjs';
 import {createIdleRenderGate} from './idle-render.mjs';
 import {captureHandFrame,chooseHandCrop,chooseWristRescue,handFullScanEveryMs,missingWrist,restoreHandPoints} from './hand-crop.mjs';
-import {mountSecondaryControl,projectSecondaryArm,torsoFrame} from './second-view.mjs';
+import {mountSecondaryControl,selectSecondaryArm,torsoFrame} from './second-view.mjs';
 import {GLTFLoader} from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js';
 const out=document.querySelector('#out'),status=document.querySelector('#status'),button=document.querySelector('#cam'),params=new URLSearchParams(location.search);
 const ultra=params.get('quality')!=='standard';const poseQuality=['lite','full','heavy'].includes(params.get('pose'))?params.get('pose'):(ultra?'heavy':'lite');let activePoseQuality=poseQuality,poseFactory=null,poseSwitching=false,slowPoseFrames=0;const qualityButton=document.createElement('button');qualityButton.textContent=ultra?'Ultra ON':'Ultra OFF';(document.querySelector('nav')||button.parentElement).append(qualityButton);qualityButton.onclick=()=>{const url=new URL(location.href);if(ultra)url.searchParams.set('quality','standard');else url.searchParams.set('quality','ultra');location.href=url.href;};let direct=!params.has('copy'),ctx=null,renderer=null;if(direct){try{renderer=new THREE.WebGLRenderer({canvas:out,antialias:new URLSearchParams(location.search).get('msaa')!=='0',preserveDrawingBuffer:false})}catch(e){console.warn('Direct WebGL output unavailable, using canvas copy',e);renderer=null;direct=false}}if(!renderer){direct=false;ctx=out.getContext('2d');renderer=new THREE.WebGLRenderer({antialias:new URLSearchParams(location.search).get('msaa')!=='0',preserveDrawingBuffer:false})}const scene=new THREE.Scene();scene.background=new THREE.Color(0x17191e);const camera=new THREE.PerspectiveCamera(40,1,.1,100);camera.position.set(0,-.1,6.65);scene.add(new THREE.AmbientLight(0xffffff,.42));const light=new THREE.DirectionalLight(0xffffff,3);light.position.set(-3,4,5);scene.add(light);
@@ -172,13 +172,13 @@ function screenShoulderCenter(points){
   return {x:(a.x+b.x)/2,y:(a.y+b.y)/2};
 }
 const armTargets=[[null,null],[null,null]];
-const primaryArmVisible=[[false,false],[false,false]];
+const primaryArmComplete=[false,false];
 const armTrust=[0,0];
 const upAxis=V(0,1,0);
 let trackedShoulderYaw=0;
 function resetArmTargets(){
   for(const arm of armTargets)arm.fill(null);
-  for(const arm of primaryArmVisible)arm.fill(false);
+  primaryArmComplete.fill(false);
   armTrust.fill(0);
   trackedShoulderYaw=0;
 }
@@ -201,14 +201,12 @@ function consumeSecondArms(arms,now){
   if(!frame)return;
   const prefer=secondaryCamera.prefer(),used=[[false,false],[false,false]];
   for(let side=0;side<2;side++){
-    const shoulder=target[1+side].toArray();
-    for(let joint=0;joint<2;joint++){
-      if(!prefer&&primaryArmVisible[side][joint])continue;
-      const point=projectSecondaryArm(frame,shoulder,arms[side][joint]);
-      if(!point)continue;
+    const pair=selectSecondaryArm(frame,target[1+side].toArray(),arms[side],primaryArmComplete[side],prefer);
+    if(!pair)continue;
+    pair.forEach((point,joint)=>{
       setArmTarget(side,joint,V(...point),'secondary',now);
       used[side][joint]=true;
-    }
+    });
   }
   secondaryCamera.report(now,used);
 }
@@ -227,16 +225,20 @@ function updateArmTargets(screen,readPoint,now){
     const shoulder=target[1+side];
     const elbowConfidence=confidence(13+side),wristConfidence=confidence(15+side);
     armTrust[side]=Math.min(confidence(11+side),elbowConfidence,wristConfidence);
+    const primary=[13+side,15+side].map(landmark=>{
+      const q=screen[landmark];
+      return q&&confidence(landmark)>=.55&&q.x>=0&&q.x<=1&&q.y>=0&&q.y<=1
+        ?readPoint(landmark):null;
+    });
+    const complete=primaryArmComplete[side]=primary.every(Boolean);
+    const secondary=selectSecondaryArm(frame,shoulder.toArray(),remote?.[side],complete,preferRemote);
+    const holdSecondary=!complete&&!secondary&&armTargets[side].every(
+      state=>state?.source==='secondary'&&now-state.time<300,
+    );
     for(let joint=0;joint<2;joint++){
       const index=3+side+joint*2;
-      const landmark=13+side+joint*2;
       const state=armTargets[side][joint];
-      const q=screen[landmark];
-      const primary=q&&confidence(landmark)>=.55&&q.x>=0&&q.x<=1&&q.y>=0&&q.y<=1
-        ?readPoint(landmark):null;
-      primaryArmVisible[side][joint]=!!primary;
-      const secondary=primary&&!preferRemote?null:projectSecondaryArm(frame,shoulder.toArray(),remote?.[side][joint]);
-      const measured=secondary?V(...secondary):primary;
+      const measured=secondary?V(...secondary[joint]):holdSecondary?null:primary[joint];
       if(measured){
         used[side][joint]=!!secondary;
         setArmTarget(side,joint,measured,secondary?'secondary':'primary',now);

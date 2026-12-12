@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  armViewLabel,videoConstraints,previewFrameRate,decodePair,encodePair,projectSecondaryArm,receiveSecondary,respondSecondary,secondaryArms,torsoFrame,
+  armViewLabel,videoConstraints,previewFrameRate,decodePair,encodePair,projectSecondaryArm,selectSecondaryArm,receiveSecondary,respondSecondary,secondaryArms,torsoFrame,
 } from '../second-view.mjs';
 
 const body={11:[-.2,.4,0],12:[.2,.4,0],13:[-.46,.48,-.17],14:[.4,.34,.13],15:[-.12,.68,-.35],
@@ -15,6 +15,14 @@ const localFrame=torsoFrame(body[11],body[12],[0,0,0]);
 const reconstructed=secondaryArms(screen,world(1.2,[.3,-.1,.7]));
 const wrist=projectSecondaryArm(localFrame,body[11],reconstructed[0][1]);
 assert(wrist.every((value,i)=>Math.abs(value-body[15][i])<1e-8),'Rotation or depth changed across cameras');
+const chosen=selectSecondaryArm(localFrame,body[11],reconstructed[0],false);
+assert(chosen&&chosen.length===2);
+assert.equal(selectSecondaryArm(localFrame,body[11],reconstructed[0],true),null);
+assert.deepEqual(selectSecondaryArm(localFrame,body[11],reconstructed[0],true,true),chosen);
+assert.equal(selectSecondaryArm(localFrame,body[11],[reconstructed[0][0],null],false,true),null);
+assert.equal(selectSecondaryArm(localFrame,body[11],[null,reconstructed[0][1]],false,true),null);
+assert.equal(selectSecondaryArm(localFrame,body[11],[[.5,0,0],[.51,0,0]],false),null);
+assert.equal(selectSecondaryArm(localFrame,body[11],[[.5,0,0],[2.7,0,0]],false),null);
 screen[15].visibility=.35;
 assert.equal(secondaryArms(screen,world(0,[0,0,0]))[0][1],null);
 screen[11].x=.99;

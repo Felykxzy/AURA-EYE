@@ -44,6 +44,17 @@ export function projectSecondaryArm(frame,shoulder,offset){
   return shoulder.map((x,i)=>x+frame.width*frame.axes.reduce((sum,axis,j)=>sum+axis[i]*offset[j],0));
 }
 
+export function selectSecondaryArm(frame,shoulder,arm,primaryComplete,prefer=false){
+  if(primaryComplete&&!prefer)return null;
+  if(!Array.isArray(arm)||arm.length!==2||!arm.every(point))return null;
+  const [elbow,wrist]=arm;
+  const upperLength=Math.hypot(...elbow),lowerLength=Math.hypot(...subtract(wrist,elbow));
+  // Sensor distances are normalized by shoulder width. Reject collapsed or stretched limbs.
+  if(upperLength<.12||upperLength>1.55||lowerLength<.12||lowerLength>1.55)return null;
+  const positions=arm.map(offset=>projectSecondaryArm(frame,shoulder,offset));
+  return positions.every(Boolean)?positions:null;
+}
+
 export const remoteMaxAgeMs=300;
 export function remoteSampleAge(now,capturedAt,clockOffset){
   return now-capturedAt+clockOffset;
