@@ -15,12 +15,63 @@ try{
  await page.click('#cam');
  await page.waitForFunction(()=>document.querySelector('#cam')?.textContent==='Выключить',null,{timeout:180000});
  await page.waitForTimeout(5000);
- if(name==='NME MoveNet'||name==='NME combined control'){await page.waitForFunction(combined=>{const t=window.__auraTest.tracking();return t.poseWorkerStats?.error||(t.poseWorkerReady&&(combined||t.handWorker?.ready))||t.handWorker?.lastError},name==='NME combined control',{timeout:200000}).catch(()=>{});}
- report.metrics=await page.evaluate(async()=>{const a=window.__auraTest.tracking(),times=[];let last=performance.now(),lastStart=last;for(let i=0;performance.now()-lastStart<30000||i<60;i++){await new Promise(requestAnimationFrame);const now=performance.now();times.push(now-last);last=now}const b=window.__auraTest.tracking(),seconds=times.reduce((x,y)=>x+y,0)/1000;times.sort((x,y)=>x-y);return {fps:times.length/seconds,p95FrameMs:times[Math.floor((times.length-1)*.95)],trackHz:(b.frames-a.frames)/seconds,latencyMs:b.latency,moveNet:b.moveNet??null,moveDelta:(b.moveNet?.frames??0)-(a.moveNet?.frames??0),poseWorkerReady:b.poseWorkerReady??null,poseWorkerStats:b.poseWorkerStats??null,poseWorkerDelta:(b.poseWorkerStats?.frames??0)-(a.poseWorkerStats?.frames??0),handWorker:b.handWorker??null,handDelta:(b.handWorker?.frames??0)-(a.handWorker?.frames??0),handAcceptedDelta:(b.handWorker?.frames??0)-(a.handWorker?.frames??0)-(b.handWorker?.stale??0)+(a.handWorker?.stale??0)}});
- if(name!=='MoveNet isolated')assert(report.metrics.trackHz>0,'No tracking frames');
- if(name==='NME MoveNet'||name==='NME CPU control'||name==='MoveNet isolated'){assert.equal(await page.getByRole('button',{name:'MoveNet Hybrid',exact:true}).count(),1,'MoveNet fell back');assert(report.metrics.moveNet?.active,'MoveNet not active');assert(report.metrics.moveDelta>0,'No completed MoveNet inference');}
- if(name==='NME MoveNet'||name==='NME combined control'){assert(report.metrics.poseWorkerReady,JSON.stringify(report.metrics.poseWorkerStats));assert(report.metrics.poseWorkerDelta>0,'No completed pose worker inference');if(name==='NME MoveNet'){assert(report.metrics.handWorker?.ready,JSON.stringify(report.metrics.handWorker));assert(report.metrics.handDelta>0,'No completed independent hand inference');}}
- if(report.metrics.handWorker?.ready)assert(report.metrics.handDelta>0,'Independent hand worker ready but no completed inference');
+ const splitHands=['NME MediaPipe','NME MoveNet','NME CPU control'].includes(name);
+ const combined=name==='NME combined control';
+ if(splitHands||combined){
+   await page.waitForFunction(requireHands=>{
+     const t=window.__auraTest.tracking();
+     return t.poseWorkerStats?.error||(requireHands&&t.handWorker?.lastError)
+       ||(t.poseWorkerReady&&(!requireHands||t.handWorker?.ready));
+   },splitHands,{timeout:200000}).catch(()=>{});
+ }
+ report.metrics=await page.evaluate(async()=>{
+   const before=window.__auraTest.tracking();
+   const times=[];
+   const start=performance.now();
+   let last=start;
+   while(last-start<30000||times.length<60){
+     await new Promise(requestAnimationFrame);
+     const now=performance.now();
+     times.push(now-last);
+     last=now;
+   }
+   const after=window.__auraTest.tracking();
+   const seconds=(last-start)/1000;
+   const delta=(a,b)=>(b??0)-(a??0);
+   times.sort((a,b)=>a-b);
+   return {
+     fps:times.length/seconds,
+     p95FrameMs:times[Math.floor((times.length-1)*.95)],
+     trackHz:delta(before.frames,after.frames)/seconds,
+     latencyMs:after.latency,
+     moveNet:after.moveNet??null,
+     moveDelta:delta(before.moveNet?.frames,after.moveNet?.frames),
+     poseWorkerReady:after.poseWorkerReady??null,
+     poseWorkerStats:after.poseWorkerStats??null,
+     poseWorkerDelta:delta(before.poseWorkerStats?.frames,after.poseWorkerStats?.frames),
+     handWorker:after.handWorker??null,
+     handDelta:delta(before.handWorker?.frames,after.handWorker?.frames),
+     handAcceptedDelta:delta(before.handWorker?.accepted,after.handWorker?.accepted),
+   };
+ });
+ const {trackHz,moveNet,moveDelta,poseWorkerReady,poseWorkerStats,poseWorkerDelta,handWorker,
+   handDelta,handAcceptedDelta}=report.metrics;
+ if(name!=='MoveNet isolated')assert(trackHz>0,'No tracking frames');
+ if(name==='NME MoveNet'||name==='NME CPU control'||name==='MoveNet isolated'){
+   assert.equal(await page.getByRole('button',{name:'MoveNet Hybrid',exact:true}).count(),1,'MoveNet fell back');
+   assert(moveNet?.active,'MoveNet not active');
+   assert(moveDelta>0,'No completed MoveNet inference');
+ }
+ if(splitHands||combined){
+   assert(poseWorkerReady,JSON.stringify(poseWorkerStats));
+   assert(poseWorkerDelta>0,'No completed pose worker inference');
+ }
+ if(splitHands){
+   assert(handWorker?.ready,JSON.stringify(handWorker));
+   assert(handDelta>0,'No completed independent hand inference');
+   assert(handAcceptedDelta>=3&&handAcceptedDelta>=handDelta/2,
+     `Too few timely hand results: ${handAcceptedDelta}/${handDelta}`);
+ }
  assert.deepEqual(errors,[]);
  await page.click('#cam');assert.equal(await page.locator('#cam').textContent(),'Камера');
  report.status='PASS';
