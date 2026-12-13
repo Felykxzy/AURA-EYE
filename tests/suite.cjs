@@ -91,6 +91,7 @@ async function run(){
   assert(source.includes('window.__auraTest={'));
   await page.route('https://**/*',route=>{
    let name=new URL(route.request().url()).pathname.split('/').pop();
+   if(name==='brian-occlusion.mjs')return route.fulfill({path:path.join(assets,name),contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'}});
    if(name==='qrcode.min.js')return route.fulfill({body:''});
    const files={'three.module.js':'build/three.module.js','GLTFLoader.js':'examples/jsm/loaders/GLTFLoader.js','BufferGeometryUtils.js':'examples/jsm/utils/BufferGeometryUtils.js'};
    const file=files[name]&&!local?path.join(process.cwd(),'node_modules/three',files[name]):path.join(assets,name==='three.module.js'?'three.mjs':name);
