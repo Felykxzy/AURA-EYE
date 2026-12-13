@@ -1,0 +1,551 @@
+{
+  "method": "Synthetic target poses; 14 render frames per pose; direction angle versus commanded segments; wrist distance in scene units, not physical metres. No real-camera accuracy measured.",
+  "results": [
+    {
+      "model": "Brian",
+      "meanDirectionErrorDeg": 7.25,
+      "worstDirectionErrorDeg": 39.25,
+      "rig": {
+        "missing": [],
+        "fingers": 30,
+        "arms": 8
+      },
+      "cases": [
+        {
+          "name": "neutral",
+          "anglesDeg": {
+            "leftUpperArm": 11.93,
+            "rightUpperArm": 11.93,
+            "leftForearm": 5.95,
+            "rightForearm": 6.09,
+            "leftThigh": 0.03,
+            "rightThigh": 0.03,
+            "leftShin": 0.07,
+            "rightShin": 0.09
+          },
+          "elbowExpectedDeg": [
+            13.4,
+            13.4
+          ],
+          "elbowActualDeg": [
+            18.09,
+            17.9
+          ],
+          "elbowErrorDeg": [
+            4.69,
+            4.5
+          ],
+          "wristErrorUnits": [
+            0.02,
+            0.02
+          ]
+        },
+        {
+          "name": "T-pose",
+          "anglesDeg": {
+            "leftUpperArm": 14.11,
+            "rightUpperArm": 14.13,
+            "leftForearm": 16.98,
+            "rightForearm": 17,
+            "leftThigh": 0,
+            "rightThigh": 0.02,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            0,
+            0
+          ],
+          "elbowActualDeg": [
+            4.09,
+            4.08
+          ],
+          "elbowErrorDeg": [
+            4.09,
+            4.08
+          ],
+          "wristErrorUnits": [
+            0.43,
+            0.43
+          ]
+        },
+        {
+          "name": "arms up",
+          "anglesDeg": {
+            "leftUpperArm": 4.7,
+            "rightUpperArm": 4.76,
+            "leftForearm": 2.39,
+            "rightForearm": 2.47,
+            "leftThigh": 0,
+            "rightThigh": 0.02,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            0,
+            0
+          ],
+          "elbowActualDeg": [
+            2.47,
+            2.46
+          ],
+          "elbowErrorDeg": [
+            2.47,
+            2.46
+          ],
+          "wristErrorUnits": [
+            0.7,
+            0.7
+          ]
+        },
+        {
+          "name": "overhead bend",
+          "anglesDeg": {
+            "leftUpperArm": 4.61,
+            "rightUpperArm": 4.7,
+            "leftForearm": 8.71,
+            "rightForearm": 8.73,
+            "leftThigh": 0,
+            "rightThigh": 0.02,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            84.6,
+            84.6
+          ],
+          "elbowActualDeg": [
+            75.74,
+            75.73
+          ],
+          "elbowErrorDeg": [
+            8.86,
+            8.87
+          ],
+          "wristErrorUnits": [
+            0.55,
+            0.56
+          ]
+        },
+        {
+          "name": "elbow 90",
+          "anglesDeg": {
+            "leftUpperArm": 39.25,
+            "rightUpperArm": 39.25,
+            "leftForearm": 10.67,
+            "rightForearm": 10.71,
+            "leftThigh": 0,
+            "rightThigh": 0.02,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            90,
+            90
+          ],
+          "elbowActualDeg": [
+            40.98,
+            40.98
+          ],
+          "elbowErrorDeg": [
+            49.02,
+            49.02
+          ],
+          "wristErrorUnits": [
+            0.35,
+            0.35
+          ]
+        },
+        {
+          "name": "reach forward",
+          "anglesDeg": {
+            "leftUpperArm": 12.67,
+            "rightUpperArm": 12.65,
+            "leftForearm": 18.35,
+            "rightForearm": 18.32,
+            "leftThigh": 0,
+            "rightThigh": 0.02,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            0,
+            0
+          ],
+          "elbowActualDeg": [
+            6.69,
+            6.69
+          ],
+          "elbowErrorDeg": [
+            6.69,
+            6.69
+          ],
+          "wristErrorUnits": [
+            0.48,
+            0.48
+          ]
+        },
+        {
+          "name": "cross chest",
+          "anglesDeg": {
+            "leftUpperArm": 36.66,
+            "rightUpperArm": 36.62,
+            "leftForearm": 33.3,
+            "rightForearm": 33.32,
+            "leftThigh": 0,
+            "rightThigh": 0.02,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            105.37,
+            105.37
+          ],
+          "elbowActualDeg": [
+            44.22,
+            44.21
+          ],
+          "elbowErrorDeg": [
+            61.14,
+            61.16
+          ],
+          "wristErrorUnits": [
+            0.14,
+            0.14
+          ]
+        },
+        {
+          "name": "kneel",
+          "anglesDeg": {
+            "leftUpperArm": 14.1,
+            "rightUpperArm": 14.08,
+            "leftForearm": 5.63,
+            "rightForearm": 5.75,
+            "leftThigh": 0.05,
+            "rightThigh": 0.05,
+            "leftShin": 0.29,
+            "rightShin": 0.29
+          },
+          "elbowExpectedDeg": [
+            13.4,
+            13.4
+          ],
+          "elbowActualDeg": [
+            18.93,
+            18.74
+          ],
+          "elbowErrorDeg": [
+            5.52,
+            5.33
+          ],
+          "wristErrorUnits": [
+            0.02,
+            0.02
+          ]
+        },
+        {
+          "name": "one knee raised",
+          "anglesDeg": {
+            "leftUpperArm": 13.83,
+            "rightUpperArm": 13.82,
+            "leftForearm": 6.01,
+            "rightForearm": 6.13,
+            "leftThigh": 0,
+            "rightThigh": 0.06,
+            "leftShin": 0,
+            "rightShin": 0.36
+          },
+          "elbowExpectedDeg": [
+            13.4,
+            13.4
+          ],
+          "elbowActualDeg": [
+            18.26,
+            18.08
+          ],
+          "elbowErrorDeg": [
+            4.86,
+            4.67
+          ],
+          "wristErrorUnits": [
+            0.02,
+            0.02
+          ]
+        }
+      ]
+    },
+    {
+      "model": "Original",
+      "meanDirectionErrorDeg": 3.93,
+      "worstDirectionErrorDeg": 35.3,
+      "rig": {
+        "missing": [],
+        "fingers": 30,
+        "arms": 8
+      },
+      "cases": [
+        {
+          "name": "neutral",
+          "anglesDeg": {
+            "leftUpperArm": 1.15,
+            "rightUpperArm": 1.15,
+            "leftForearm": 8.36,
+            "rightForearm": 8.36,
+            "leftThigh": 0,
+            "rightThigh": 0,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            13.4,
+            13.4
+          ],
+          "elbowActualDeg": [
+            6.19,
+            6.19
+          ],
+          "elbowErrorDeg": [
+            7.21,
+            7.21
+          ],
+          "wristErrorUnits": [
+            0.07,
+            0.07
+          ]
+        },
+        {
+          "name": "T-pose",
+          "anglesDeg": {
+            "leftUpperArm": 6.95,
+            "rightUpperArm": 6.95,
+            "leftForearm": 5.45,
+            "rightForearm": 5.45,
+            "leftThigh": 0,
+            "rightThigh": 0,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            0,
+            0
+          ],
+          "elbowActualDeg": [
+            1.51,
+            1.51
+          ],
+          "elbowErrorDeg": [
+            1.51,
+            1.51
+          ],
+          "wristErrorUnits": [
+            0.3,
+            0.3
+          ]
+        },
+        {
+          "name": "arms up",
+          "anglesDeg": {
+            "leftUpperArm": 1.3,
+            "rightUpperArm": 1.3,
+            "leftForearm": 6.07,
+            "rightForearm": 6.07,
+            "leftThigh": 0,
+            "rightThigh": 0,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            0,
+            0
+          ],
+          "elbowActualDeg": [
+            4.77,
+            4.77
+          ],
+          "elbowErrorDeg": [
+            4.77,
+            4.77
+          ],
+          "wristErrorUnits": [
+            0.35,
+            0.35
+          ]
+        },
+        {
+          "name": "overhead bend",
+          "anglesDeg": {
+            "leftUpperArm": 2.35,
+            "rightUpperArm": 2.35,
+            "leftForearm": 1.04,
+            "rightForearm": 1.04,
+            "leftThigh": 0,
+            "rightThigh": 0,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            84.6,
+            84.6
+          ],
+          "elbowActualDeg": [
+            81.23,
+            81.23
+          ],
+          "elbowErrorDeg": [
+            3.38,
+            3.38
+          ],
+          "wristErrorUnits": [
+            0.24,
+            0.24
+          ]
+        },
+        {
+          "name": "elbow 90",
+          "anglesDeg": {
+            "leftUpperArm": 35.3,
+            "rightUpperArm": 35.3,
+            "leftForearm": 21.13,
+            "rightForearm": 21.13,
+            "leftThigh": 0,
+            "rightThigh": 0,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            90,
+            90
+          ],
+          "elbowActualDeg": [
+            33.57,
+            33.57
+          ],
+          "elbowErrorDeg": [
+            56.43,
+            56.43
+          ],
+          "wristErrorUnits": [
+            0.08,
+            0.08
+          ]
+        },
+        {
+          "name": "reach forward",
+          "anglesDeg": {
+            "leftUpperArm": 6.18,
+            "rightUpperArm": 6.18,
+            "leftForearm": 9.61,
+            "rightForearm": 9.61,
+            "leftThigh": 0,
+            "rightThigh": 0,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            0,
+            0
+          ],
+          "elbowActualDeg": [
+            4.85,
+            4.85
+          ],
+          "elbowErrorDeg": [
+            4.85,
+            4.85
+          ],
+          "wristErrorUnits": [
+            0.21,
+            0.21
+          ]
+        },
+        {
+          "name": "cross chest",
+          "anglesDeg": {
+            "leftUpperArm": 14.14,
+            "rightUpperArm": 14.14,
+            "leftForearm": 3.49,
+            "rightForearm": 3.49,
+            "leftThigh": 0,
+            "rightThigh": 0,
+            "leftShin": 0,
+            "rightShin": 0
+          },
+          "elbowExpectedDeg": [
+            105.37,
+            105.37
+          ],
+          "elbowActualDeg": [
+            95.2,
+            95.2
+          ],
+          "elbowErrorDeg": [
+            10.16,
+            10.16
+          ],
+          "wristErrorUnits": [
+            0.03,
+            0.03
+          ]
+        },
+        {
+          "name": "kneel",
+          "anglesDeg": {
+            "leftUpperArm": 1.14,
+            "rightUpperArm": 1.14,
+            "leftForearm": 8.11,
+            "rightForearm": 8.11,
+            "leftThigh": 0,
+            "rightThigh": 0,
+            "leftShin": 0.01,
+            "rightShin": 0.01
+          },
+          "elbowExpectedDeg": [
+            13.4,
+            13.4
+          ],
+          "elbowActualDeg": [
+            6.42,
+            6.42
+          ],
+          "elbowErrorDeg": [
+            6.98,
+            6.98
+          ],
+          "wristErrorUnits": [
+            0.08,
+            0.08
+          ]
+        },
+        {
+          "name": "one knee raised",
+          "anglesDeg": {
+            "leftUpperArm": 1.2,
+            "rightUpperArm": 1.2,
+            "leftForearm": 8.53,
+            "rightForearm": 8.53,
+            "leftThigh": 0,
+            "rightThigh": 0,
+            "leftShin": 0,
+            "rightShin": 0.01
+          },
+          "elbowExpectedDeg": [
+            13.4,
+            13.4
+          ],
+          "elbowActualDeg": [
+            6.08,
+            6.08
+          ],
+          "elbowErrorDeg": [
+            7.32,
+            7.32
+          ],
+          "wristErrorUnits": [
+            0.07,
+            0.07
+          ]
+        }
+      ]
+    }
+  ]
+}
