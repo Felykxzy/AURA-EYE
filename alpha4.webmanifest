@@ -1,0 +1,10 @@
+{
+  "name": "AURA-EYE Alpha 4",
+  "short_name": "AURA-EYE",
+  "id": "./motion-alpha4.html",
+  "start_url": "./motion-alpha4.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#030305",
+  "theme_color": "#030305"
+}
