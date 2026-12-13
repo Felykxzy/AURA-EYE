@@ -275,6 +275,7 @@ if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('au
 const diagSaved={};
 window.__auraTest={
  ready:()=>humanActive,
+ workerSourceProbe:()=>{syncCameraControls(false);const old=cameraSource;try{cameraSource="local";syncCameraControls();return {qrDisabled:button.disabled,accepted:canConsumePose({},cameraStarting),blockedDuringStart:!canConsumePose({},true),blockedWithoutStream:!canConsumePose(null,false)}}finally{cameraSource=old;syncCameraControls()}},
  visiblePose:points=>visibleTorso(points),
  elbowAngles:()=>humanHands.map((h,i)=>{const a=humanBones.find(r=>r.i===1+i)?.bone,b=humanBones.find(r=>r.i===3+i)?.bone;if(!a||!b||!h)return null;const x=a.getWorldPosition(V(0,0,0)),y=b.getWorldPosition(V(0,0,0)),z=h.bone.getWorldPosition(V(0,0,0));return y.clone().sub(x).angleTo(z.sub(y));}),
  headPose:(pitch,yaw,roll)=>{headPitchTarget=pitch;targetTurn=yaw;targetTilt=roll;lastFace=performance.now()},
@@ -470,8 +471,9 @@ const diagnostics=document.createElement('button');diagnostics.textContent='FPS 
      if(world)world[i]={...world[11],visibility:0};
    }
  }
- const pose=fuseMoveNet(raw,points,w,h);if(!raw||!world||!points||!pose)return {pose,world};const a=raw[11],b=raw[12],c=world[11],d=world[12];const screen=Math.hypot((a.x-b.x)*w/h,a.y-b.y),metric=Math.hypot(c.x-d.x,c.y-d.y);if(!Number.isFinite(screen)||!Number.isFinite(metric)||screen<.08||metric<.08)return {pose,world};const scale=Math.min(3,metric/screen);const corrected=world.map((v,i)=>{if(![13,14,15,16,25,26,27,28].includes(i)||(raw[i].visibility??0)<.55)return v;const dx=(pose[i].x-raw[i].x)*w/h*scale,dy=(pose[i].y-raw[i].y)*scale;const cap=Math.min(1,.035/Math.max(1e-8,Math.hypot(dx,dy)));return {...v,x:v.x+dx*cap,y:v.y+dy*cap}});return {pose,world:corrected}}async function consumeWorkerPose(result){
-  if(!stream||button.disabled)return;
+ const pose=fuseMoveNet(raw,points,w,h);if(!raw||!world||!points||!pose)return {pose,world};const a=raw[11],b=raw[12],c=world[11],d=world[12];const screen=Math.hypot((a.x-b.x)*w/h,a.y-b.y),metric=Math.hypot(c.x-d.x,c.y-d.y);if(!Number.isFinite(screen)||!Number.isFinite(metric)||screen<.08||metric<.08)return {pose,world};const scale=Math.min(3,metric/screen);const corrected=world.map((v,i)=>{if(![13,14,15,16,25,26,27,28].includes(i)||(raw[i].visibility??0)<.55)return v;const dx=(pose[i].x-raw[i].x)*w/h*scale,dy=(pose[i].y-raw[i].y)*scale;const cap=Math.min(1,.035/Math.max(1e-8,Math.hypot(dx,dy)));return {...v,x:v.x+dx*cap,y:v.y+dy*cap}});return {pose,world:corrected}}function canConsumePose(active,starting){return !!active&&!starting;}
+function consumeWorkerPose(result){
+  if(!canConsumePose(stream,cameraStarting))return;
   const elapsed=performance.now()-result.ms;
   track.latency=elapsed;
   track.frames++;
